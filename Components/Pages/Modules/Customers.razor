@@ -1,0 +1,720 @@
+@page "/customers/new"
+@page "/customers/{Id:int}/edit"
+@attribute [Authorize(Policy = Permissions.CustomersView)]
+@using System.Net.Mail
+@using AutoServe.Entities.Customer
+@using AutoServe.Services.Customers
+@inject ICustomerService CustomerService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+
+<div class="add-customer">
+    <nav class="ac-breadcrumb" aria-label="Breadcrumb">
+        <a href="/customers">Customers</a>
+        <span class="ac-crumb-sep">/</span>
+        @if (IsEdit)
+        {
+            <a href="@($"/customers/{Id}")">@customerNumberPreview</a>
+            <span class="ac-crumb-sep">/</span>
+            <span class="ac-crumb-current">Edit</span>
+        }
+        else
+        {
+            <span class="ac-crumb-current">New customer</span>
+        }
+    </nav>
+
+    <h1 class="ac-title">@(IsEdit ? "Edit customer" : "Add customer")</h1>
+    <p class="ac-subtitle">
+        @(IsEdit
+            ? "Update the customer's details, contacts, and payment terms."
+            : "Customers are shared by all branches, so check the list first to avoid duplicates.")
+    </p>
+
+    <div class="ac-layout">
+        <div class="ac-main">
+            <section class="ac-card">
+                <h2 class="ac-card-title">Customer type</h2>
+
+                <div class="ac-type-grid">
+                    <label class="ac-type-option">
+                        <input type="radio" name="customerType" value="individual"
+                               checked="@(!isCompany)" @onchange="OnCustomerTypeChanged" />
+                        <span class="ac-type-icon">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                                 stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+                                 stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="12" cy="8" r="3.4" />
+                                <path d="M5 20c.7-3.7 3.4-5.7 7-5.7s6.3 2 7 5.7" />
+                            </svg>
+                        </span>
+                        <span class="ac-type-text">
+                            <span class="ac-type-name">Individual</span>
+                            <span class="ac-type-desc">A person paying for their own vehicle.</span>
+                        </span>
+                    </label>
+
+                    <label class="ac-type-option">
+                        <input type="radio" name="customerType" value="company"
+                               checked="@isCompany" @onchange="OnCustomerTypeChanged" />
+                        <span class="ac-type-icon">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                                 stroke="currentColor" stroke-width="1.7" stroke-linecap="round"
+                                 stroke-linejoin="round" aria-hidden="true">
+                                <path d="M4 21V5.5A1.5 1.5 0 0 1 5.5 4h7A1.5 1.5 0 0 1 14 5.5V21" />
+                                <path d="M14 10h4.5A1.5 1.5 0 0 1 20 11.5V21" />
+                                <path d="M3 21h18" />
+                                <path d="M7 8h4M7 12h4M7 16h4M17 14h1M17 17h1" />
+                            </svg>
+                        </span>
+                        <span class="ac-type-text">
+                            <span class="ac-type-name">Company</span>
+                            <span class="ac-type-desc">A business or fleet with contact persons who bring in vehicles.</span>
+                        </span>
+                    </label>
+                </div>
+            </section>
+
+            <section class="ac-card">
+                <h2 class="ac-card-title">Customer details</h2>
+
+                <div class="ac-field">
+                    <label class="ac-label" for="customerNumber">Customer number</label>
+                    <input id="customerNumber" class="ac-input ac-input-readonly" type="text"
+                           value="@customerNumberPreview" readonly />
+                    <p class="ac-help">
+                        @(IsEdit ? "This number cannot be changed." : "Assigned automatically when you save.")
+                    </p>
+                </div>
+
+                <div class="ac-field">
+                    <label class="ac-label" for="fullName">Name <span class="ac-required">*</span></label>
+                    <input id="fullName" class="ac-input" type="text" maxlength="100"
+                           placeholder="@(isCompany ? "e.g. J&T Express Davao" : "e.g. Juan Dela Cruz")"
+                           @bind="fullName" />
+                </div>
+
+                <div class="ac-row">
+                    <div class="ac-field">
+                        <label class="ac-label" for="contactNumber">
+                            Contact number <span class="ac-required">*</span>
+                        </label>
+                        <input id="contactNumber" class="ac-input" type="tel" maxlength="15"
+                               placeholder="e.g. 0917 123 4567" @bind="contactNumber" />
+                    </div>
+
+                    <div class="ac-field">
+                        <label class="ac-label" for="email">Email <span class="ac-optional">(optional)</span></label>
+                        <input id="email" class="ac-input" type="email" maxlength="70"
+                               placeholder="name@example.com" @bind="email" />
+                    </div>
+                </div>
+
+                <div class="ac-field">
+                    <label class="ac-label" for="address">Address <span class="ac-optional">(optional)</span></label>
+                    <textarea id="address" class="ac-input ac-textarea" maxlength="255"
+                              placeholder="House / unit number, street, barangay, city"
+                              @bind="address"></textarea>
+                </div>
+            </section>
+
+            @if (isCompany)
+            {
+                <section class="ac-card">
+                    <div class="ac-card-head">
+                        <h2 class="ac-card-title mb-0">Contact persons</h2>
+                        <p class="ac-help ac-card-intro">
+                            People at the company we can call about repairs and approvals.
+                        </p>
+                    </div>
+
+                    <div class="ac-contact-list">
+                        @for (var i = 0; i < contacts.Count; i++)
+                        {
+                            var index = i;
+                            var contact = contacts[index];
+
+                            <div class="ac-contact-card">
+                                <div class="ac-contact-head">
+                                    <span class="ac-contact-title">Contact person @(index + 1)</span>
+                                    @if (contacts.Count > 1)
+                                    {
+                                        <button type="button" class="ac-contact-remove"
+                                                @onclick="() => RemoveContact(index)">
+                                            Remove
+                                        </button>
+                                    }
+                                </div>
+
+                                <div class="ac-contact-grid">
+                                    <div class="ac-field">
+                                        <label class="ac-label" for="contactName-@index">
+                                            Full name <span class="ac-required">*</span>
+                                        </label>
+                                        <input id="contactName-@index" class="ac-input" type="text" maxlength="70"
+                                               placeholder="e.g. Maria Santos" @bind="contact.FullName" />
+                                    </div>
+
+                                    <div class="ac-field">
+                                        <label class="ac-label" for="contactPosition-@index">
+                                            Position <span class="ac-optional">(optional)</span>
+                                        </label>
+                                        <input id="contactPosition-@index" class="ac-input" type="text" maxlength="50"
+                                               placeholder="e.g. Fleet manager" @bind="contact.Position" />
+                                    </div>
+
+                                    <div class="ac-field">
+                                        <label class="ac-label" for="contactPhone-@index">
+                                            Contact number <span class="ac-required">*</span>
+                                        </label>
+                                        <input id="contactPhone-@index" class="ac-input" type="tel" maxlength="15"
+                                               placeholder="e.g. 0917 123 4567" @bind="contact.ContactNumber" />
+                                    </div>
+
+                                    <div class="ac-field">
+                                        <label class="ac-label" for="contactEmail-@index">
+                                            Email <span class="ac-optional">(optional)</span>
+                                        </label>
+                                        <input id="contactEmail-@index" class="ac-input" type="email" maxlength="70"
+                                               placeholder="name@company.com" @bind="contact.Email" />
+                                    </div>
+                                </div>
+
+                                <div class="ac-contact-flags">
+                                    <label class="ac-check">
+                                        <input type="checkbox" @bind="contact.CanApproveRepairs" />
+                                        <span>Can approve repairs</span>
+                                    </label>
+
+                                    <label class="ac-check">
+                                        <input type="radio" name="primaryContact"
+                                               checked="@(primaryContactIndex == index)"
+                                               @onchange="() => SetPrimaryContact(index)" />
+                                        <span>Primary contact</span>
+                                    </label>
+                                </div>
+                            </div>
+                        }
+                    </div>
+
+                    <button type="button" class="ac-btn ac-btn-secondary ac-btn-sm ac-add-contact"
+                            @onclick="AddContact">
+                        Add contact person
+                    </button>
+                </section>
+            }
+
+            <section class="ac-card">
+                <h2 class="ac-card-title">Payment terms</h2>
+
+                <div class="ac-type-grid">
+                    <label class="ac-pay-option">
+                        <input type="radio" name="paymentTerms" value="after-service"
+                               checked="@paysAfterService" @onchange="OnPaymentTermsChanged" />
+                        <span class="ac-radio" aria-hidden="true"></span>
+                        <span class="ac-pay-text">
+                            <span class="ac-type-name">Pays after service</span>
+                            <span class="ac-type-desc">The customer pays at the counter when the job is completed.</span>
+                        </span>
+                    </label>
+
+                    <label class="ac-pay-option @(isCompany ? "" : "is-disabled")">
+                        <input type="radio" name="paymentTerms" value="company-account"
+                               checked="@companyAccount" disabled="@(!isCompany)"
+                               @onchange="OnPaymentTermsChanged" />
+                        <span class="ac-radio" aria-hidden="true"></span>
+                        <span class="ac-pay-text">
+                            <span class="ac-type-name">Company account</span>
+                            <span class="ac-type-desc">Billed to the company after the job. Available for company customers only.</span>
+                        </span>
+                    </label>
+                </div>
+            </section>
+
+            <section class="ac-card">
+                <div class="ac-card-head">
+                    <h2 class="ac-card-title mb-0">Notes <span class="ac-optional">(optional)</span></h2>
+                </div>
+
+                <textarea class="ac-input ac-textarea" maxlength="255" @bind="note"
+                          placeholder="Anything the team should know about this customer."></textarea>
+                <div class="ac-counter">@note.Length / 255</div>
+            </section>
+
+            @if (errors.Count > 0)
+            {
+                <div class="ac-alert ac-alert-danger" role="alert">
+                    <strong>Please fix the following before saving:</strong>
+                    <ul>
+                        @foreach (var error in errors)
+                        {
+                            <li>@error</li>
+                        }
+                    </ul>
+                </div>
+            }
+            else if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="ac-alert ac-alert-danger" role="alert">@errorMessage</div>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(successMessage))
+            {
+                <div class="ac-alert ac-alert-success" role="status">@successMessage</div>
+            }
+
+            <div class="ac-actions">
+                <button type="button" class="ac-btn ac-btn-secondary" disabled="@isSaving"
+                        @onclick="CancelAsync">
+                    Cancel
+                </button>
+                <button type="button" class="ac-btn ac-btn-primary" disabled="@isSaving"
+                        @onclick="SaveAsync">
+                    @(isSaving ? "Saving..." : IsEdit ? "Save changes" : "Save customer")
+                </button>
+            </div>
+        </div>
+
+        <aside class="ac-side">
+            <section class="ac-card">
+                <h2 class="ac-card-title">Summary</h2>
+
+                <dl class="ac-summary">
+                    <div class="ac-summary-row">
+                        <dt>Customer number</dt>
+                        <dd>@customerNumberPreview</dd>
+                    </div>
+                    <div class="ac-summary-row">
+                        <dt>Type</dt>
+                        <dd>@(isCompany ? "Company" : "Individual")</dd>
+                    </div>
+                    <div class="ac-summary-row">
+                        <dt>Payment terms</dt>
+                        <dd>@(companyAccount ? "Company account" : "Pays after service")</dd>
+                    </div>
+                    <div class="ac-summary-row">
+                        <dt>Recorded by</dt>
+                        <dd>
+                            <AuthorizeView>
+                                <Authorized>
+                                    @context.User.FindFirst(ClaimTypes.Role)?.Value@(BranchSuffix(context.User))
+                                </Authorized>
+                            </AuthorizeView>
+                        </dd>
+                    </div>
+                </dl>
+
+                <div class="ac-status">
+                    <label class="ac-label" for="customerStatus">Status</label>
+                    <select id="customerStatus" class="ac-input ac-select" @bind="status">
+                        <option value="@CustomerStatus.Active">Active</option>
+                        <option value="@CustomerStatus.Inactive">Inactive</option>
+                    </select>
+                    <p class="ac-help">
+                        Inactive customers stay in the records but are hidden at check-in.
+                    </p>
+                </div>
+            </section>
+
+            @* <section class="ac-next">
+                <h2 class="ac-next-title">@(IsEdit ? "About this record" : "What happens next")</h2>
+                <ol>
+                    @if (IsEdit)
+                    {
+                        <li>Changes apply to future repair orders and estimates.</li>
+                        <li>History already recorded stays as it was.</li>
+                        <li>Set the customer to Inactive to hide them at check-in.</li>
+                    }
+                    else
+                    {
+                        <li>The customer appears in the search at check-in.</li>
+                        <li>Add their vehicles.</li>
+                        <li>Create a repair order and print the job card.</li>
+                    }
+                </ol>
+            </section> *@
+        </aside>
+    </div>
+</div>
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private bool isCompany;
+    private bool paysAfterService = true;
+    private bool companyAccount;
+    private string fullName = string.Empty;
+    private string contactNumber = string.Empty;
+    private string email = string.Empty;
+    private string address = string.Empty;
+    private string note = string.Empty;
+    private CustomerStatus status = CustomerStatus.Active;
+    private readonly List<ContactPerson> contacts = new() { new ContactPerson() };
+    private int primaryContactIndex;
+
+    private int branchId;
+    private string customerNumberPreview = "—";
+    private bool isSaving;
+    private string? errorMessage;
+    private IReadOnlyList<string> errors = Array.Empty<string>();
+    private string? successMessage;
+
+    private bool IsEdit => Id is > 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        _ = int.TryParse(authState.User.FindFirst("branch_id")?.Value, out branchId);
+
+        var requiredPermission = IsEdit ? Permissions.CustomersEdit : Permissions.CustomersCreate;
+
+        if (!authState.User.HasClaim(PermissionClaims.Type, requiredPermission))
+        {
+            Navigation.NavigateTo("/customers");
+            return;
+        }
+
+        if (IsEdit)
+        {
+            await LoadCustomerAsync();
+            return;
+        }
+
+        await RefreshPreviewAsync();
+    }
+
+    private async Task LoadCustomerAsync()
+    {
+        errorMessage = null;
+
+        try
+        {
+            var detail = await CustomerService.GetDetailAsync(Id!.Value);
+
+            if (detail is null)
+            {
+                errorMessage = "That customer could not be found. It may have been removed.";
+                return;
+            }
+
+            var customer = detail.Customer;
+
+            customerNumberPreview = customer.CustomerNo;
+            isCompany = customer.CustomerType == CustomerType.Company;
+            companyAccount = customer.PaymentTerm == PaymentTerms.CompanyAccount;
+            paysAfterService = !companyAccount;
+            fullName = customer.Name;
+            contactNumber = customer.ContactNumber;
+            email = customer.Email;
+            address = customer.Address;
+            note = customer.Note;
+            status = customer.Status;
+
+            contacts.Clear();
+
+            foreach (var contact in detail.Contacts)
+            {
+                contacts.Add(new ContactPerson
+                {
+                    Id = contact.Id,
+                    FullName = contact.FullName,
+                    Position = contact.Position,
+                    ContactNumber = contact.ContactNumber,
+                    Email = contact.Email,
+                    CanApproveRepairs = contact.CanApproveRepairs
+                });
+            }
+
+            if (contacts.Count == 0)
+            {
+                contacts.Add(new ContactPerson());
+            }
+
+            primaryContactIndex = Math.Max(0,
+                detail.Contacts.ToList().FindIndex(contact => contact.IsPrimary));
+
+            if (primaryContactIndex < 0 || primaryContactIndex >= contacts.Count)
+            {
+                primaryContactIndex = 0;
+            }
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The customer could not be loaded. Please try again.";
+        }
+    }
+
+    private async Task RefreshPreviewAsync()
+    {
+        if (branchId <= 0)
+        {
+            customerNumberPreview = "—";
+            return;
+        }
+
+        try
+        {
+            customerNumberPreview = await CustomerService.PeekNextCustomerNumberAsync();
+        }
+        catch
+        {
+            customerNumberPreview = "—";
+        }
+    }
+
+    private void AddContact()
+    {
+        contacts.Add(new ContactPerson());
+    }
+
+    private void RemoveContact(int index)
+    {
+        if (contacts.Count <= 1)
+        {
+            return;
+        }
+
+        contacts.RemoveAt(index);
+
+        if (primaryContactIndex == index)
+        {
+            primaryContactIndex = 0;
+        }
+        else if (primaryContactIndex > index)
+        {
+            primaryContactIndex--;
+        }
+    }
+
+    private void SetPrimaryContact(int index)
+    {
+        primaryContactIndex = index;
+    }
+
+    private void OnCustomerTypeChanged(ChangeEventArgs args)
+    {
+        isCompany = string.Equals(args.Value?.ToString(), "company", StringComparison.OrdinalIgnoreCase);
+
+        if (isCompany)
+        {
+            paysAfterService = false;
+            companyAccount = true;
+        }
+        else
+        {
+            companyAccount = false;
+            paysAfterService = true;
+        }
+    }
+
+    private void OnPaymentTermsChanged(ChangeEventArgs args)
+    {
+        var isCompanyAccount = string.Equals(
+            args.Value?.ToString(), "company-account", StringComparison.OrdinalIgnoreCase);
+
+        if (isCompanyAccount && !isCompany)
+        {
+            return;
+        }
+
+        companyAccount = isCompanyAccount;
+        paysAfterService = !isCompanyAccount;
+    }
+
+    private async Task CancelAsync()
+    {
+        successMessage = null;
+
+        if (IsEdit)
+        {
+            Navigation.NavigateTo($"/customers/{Id}");
+            return;
+        }
+
+        ResetForm();
+        await RefreshPreviewAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (isSaving)
+        {
+            return;
+        }
+
+        errorMessage = null;
+        successMessage = null;
+        errors = Validate();
+
+        if (errors.Count > 0)
+        {
+            return;
+        }
+
+        if (!IsEdit && branchId <= 0)
+        {
+            errorMessage = "Cannot determine your branch. Sign in again and retry.";
+            return;
+        }
+
+        isSaving = true;
+
+        try
+        {
+            var customer = new Customer
+            {
+                CustomerType = isCompany ? CustomerType.Company : CustomerType.Individual,
+                Name = fullName.Trim(),
+                ContactNumber = contactNumber.Trim(),
+                Email = Clean(email),
+                Address = Clean(address),
+                PaymentTerm = isCompany && companyAccount
+                    ? PaymentTerms.CompanyAccount
+                    : PaymentTerms.PaysAfterService,
+                Note = Clean(note),
+                Status = status
+            };
+
+            var contactEntities = BuildContacts();
+
+            if (IsEdit)
+            {
+                var updated = await CustomerService.UpdateAsync(Id!.Value, customer, contactEntities);
+                successMessage = $"Customer {updated.CustomerNo} saved.";
+                Navigation.NavigateTo($"/customers/{updated.Id}");
+                return;
+            }
+
+            var created = await CustomerService.CreateAsync(customer, contactEntities, branchId);
+
+            successMessage = $"Customer {created.CustomerNo} ({created.Name}) saved.";
+            ResetForm();
+            await RefreshPreviewAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The customer could not be saved. Please try again.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private IReadOnlyList<CustomerContacts> BuildContacts()
+    {
+        if (!isCompany)
+        {
+            return Array.Empty<CustomerContacts>();
+        }
+
+        var primaryIndex = primaryContactIndex >= 0 && primaryContactIndex < contacts.Count
+            ? primaryContactIndex
+            : 0;
+
+        return contacts
+            .Select((contact, index) => new CustomerContacts
+            {
+                Id = contact.Id,
+                FullName = contact.FullName.Trim(),
+                Position = Clean(contact.Position),
+                ContactNumber = contact.ContactNumber.Trim(),
+                Email = Clean(contact.Email),
+                CanApproveRepairs = contact.CanApproveRepairs,
+                IsPrimary = index == primaryIndex
+            })
+            .ToList();
+    }
+
+    private List<string> Validate()
+    {
+        var results = new List<string>();
+
+        if (string.IsNullOrWhiteSpace(fullName))
+        {
+            results.Add("Full name is required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(contactNumber))
+        {
+            results.Add("Contact number is required.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(email) && !IsValidEmail(email))
+        {
+            results.Add("Enter a valid customer email address.");
+        }
+
+        if (isCompany && contacts.Count == 0)
+        {
+            results.Add("Add at least one contact person for a company customer.");
+        }
+
+        if (isCompany)
+        {
+            for (var i = 0; i < contacts.Count; i++)
+            {
+                var contact = contacts[i];
+                var label = $"Contact person {i + 1}";
+
+                if (string.IsNullOrWhiteSpace(contact.FullName))
+                {
+                    results.Add($"{label}: full name is required.");
+                }
+
+                if (string.IsNullOrWhiteSpace(contact.ContactNumber))
+                {
+                    results.Add($"{label}: contact number is required.");
+                }
+
+                if (!string.IsNullOrWhiteSpace(contact.Email) && !IsValidEmail(contact.Email))
+                {
+                    results.Add($"{label}: enter a valid email address.");
+                }
+            }
+        }
+
+        return results;
+    }
+
+    private static bool IsValidEmail(string value) =>
+        MailAddress.TryCreate(value.Trim(), out _);
+
+    private static string Clean(string? value) => value?.Trim() ?? string.Empty;
+
+    private void ResetForm()
+    {
+        isCompany = false;
+        paysAfterService = true;
+        companyAccount = false;
+        fullName = string.Empty;
+        contactNumber = string.Empty;
+        email = string.Empty;
+        address = string.Empty;
+        note = string.Empty;
+        status = CustomerStatus.Active;
+        contacts.Clear();
+        contacts.Add(new ContactPerson());
+        primaryContactIndex = 0;
+        errors = Array.Empty<string>();
+        errorMessage = null;
+    }
+
+    private static string BranchSuffix(ClaimsPrincipal user)
+    {
+        var branch = user.FindFirst("branch")?.Value;
+        return string.IsNullOrWhiteSpace(branch) ? string.Empty : $", {branch}";
+    }
+
+    private sealed class ContactPerson
+    {
+        public int Id { get; set; }
+        public string FullName { get; set; } = string.Empty;
+        public string Position { get; set; } = string.Empty;
+        public string ContactNumber { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+        public bool CanApproveRepairs { get; set; }
+    }
+}

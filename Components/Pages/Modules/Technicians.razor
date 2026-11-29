@@ -1,0 +1,450 @@
+@page "/technicians/new"
+@page "/technicians/{Id:int}/edit"
+@attribute [Authorize(Policy = Permissions.TechnicianProfilesView)]
+@using AutoServe.Entities.Technician
+@using AutoServe.Services.Technicians
+@inject ITechnicianService TechnicianService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+
+<div class="at-technician">
+    <nav class="at-breadcrumb" aria-label="Breadcrumb">
+        <a href="/technicians">Technicians</a>
+        <span class="at-crumb-sep">/</span>
+        <span class="at-crumb-current">@(IsEdit ? "Edit technician" : "New technician")</span>
+    </nav>
+
+    <h1 class="at-title">@(IsEdit ? "Edit technician" : "Add technician")</h1>
+    <p class="at-subtitle">
+        @(IsEdit
+            ? "Update this technician's profile, branch, and availability."
+            : "Create a profile so the technician can be assigned to repair orders.")
+    </p>
+
+    <div class="at-layout">
+        <div class="at-main">
+            <div class="at-notice" role="note">
+                <svg class="at-notice-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                     fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                     stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 11v5" />
+                    <path d="M12 8h.01" />
+                </svg>
+                <p>
+                    <strong>Technicians do not use AutoServe.</strong>
+                    This is a profile only, so there is no username or password. They work from
+                    paper job cards, and the Service Advisor encodes them.
+                </p>
+            </div>
+
+            <section class="at-card">
+                <h2 class="at-card-title">Personal details</h2>
+
+                <div class="at-field at-field-number">
+                    <label class="at-label" for="technicianNumber">Technician number</label>
+                    <input id="technicianNumber" class="at-input at-input-readonly" type="text"
+                           value="@technicianNumberPreview" readonly />
+                    <p class="at-help">
+                        @(IsEdit ? "This number cannot be changed." : "Assigned automatically when you save.")
+                    </p>
+                </div>
+
+                <div class="at-row">
+                    <div class="at-field">
+                        <label class="at-label" for="firstName">
+                            First name <span class="at-required">*</span>
+                        </label>
+                        <input id="firstName" class="at-input" type="text" maxlength="50"
+                               placeholder="e.g. Roberto" @bind="firstName" @bind:event="oninput" />
+                    </div>
+
+                    <div class="at-field">
+                        <label class="at-label" for="lastName">
+                            Last name <span class="at-required">*</span>
+                        </label>
+                        <input id="lastName" class="at-input" type="text" maxlength="50"
+                               placeholder="e.g. Mendoza" @bind="lastName" @bind:event="oninput" />
+                    </div>
+                </div>
+
+                <div class="at-row">
+                    <div class="at-field">
+                        <label class="at-label" for="contactNumber">
+                            Contact number <span class="at-optional">(optional)</span>
+                        </label>
+                        <input id="contactNumber" class="at-input" type="tel" maxlength="20"
+                               placeholder="e.g. 0917 555 0142" @bind="contactNumber" />
+                    </div>
+
+                    <div class="at-field">
+                        <label class="at-label" for="dateHired">
+                            Date hired <span class="at-optional">(optional)</span>
+                        </label>
+                        <input id="dateHired" class="at-input" type="date" value="@dateHired"
+                               @onchange="e => dateHired = e.Value?.ToString() ?? string.Empty" />
+                    </div>
+                </div>
+            </section>
+
+            <section class="at-card">
+                <h2 class="at-card-title">Work details</h2>
+
+                <div class="at-row">
+                    <div class="at-field">
+                        <label class="at-label" for="specialization">
+                            Specialization <span class="at-optional">(optional)</span>
+                        </label>
+                        <input id="specialization" class="at-input" type="text" maxlength="100"
+                               placeholder="e.g. Brakes or Engine" @bind="specialization" @bind:event="oninput" />
+                        <p class="at-help">Leave empty for a general mechanic.</p>
+                    </div>
+
+                    <div class="at-field">
+                        <label class="at-label" for="branch">
+                            Branch <span class="at-required">*</span>
+                        </label>
+                        <select id="branch" class="at-input at-select" @bind="branchId">
+                            @if (branches.Count == 0)
+                            {
+                                <option value="0">Loading branches...</option>
+                            }
+                            else
+                            {
+                                @foreach (var option in branches)
+                                {
+                                    <option value="@option.Id">@option.Label</option>
+                                }
+                            }
+                        </select>
+                        <p class="at-help">
+                            Branch Managers can add technicians only to their own branch.
+                            The Owner can choose any branch.
+                        </p>
+                    </div>
+                </div>
+            </section>
+
+            <section class="at-card">
+                <h2 class="at-card-title">Availability</h2>
+
+                <div class="at-status-grid" role="radiogroup" aria-label="Availability">
+                    <label class="at-status-option">
+                        <input type="radio" name="availability" value="available"
+                               checked="@(technicianStatus == TechnicianStatus.Active)"
+                               @onchange="() => technicianStatus = TechnicianStatus.Active" />
+                        <span class="at-radio" aria-hidden="true"></span>
+                        <span class="at-status-text">
+                            <span class="at-status-name">Available</span>
+                            <span class="at-status-desc">Can be assigned to new repair orders.</span>
+                        </span>
+                    </label>
+
+                    <label class="at-status-option">
+                        <input type="radio" name="availability" value="on-leave"
+                               checked="@(technicianStatus == TechnicianStatus.OnLeave)"
+                               @onchange="() => technicianStatus = TechnicianStatus.OnLeave" />
+                        <span class="at-radio" aria-hidden="true"></span>
+                        <span class="at-status-text">
+                            <span class="at-status-name">On leave</span>
+                            <span class="at-status-desc">Temporarily away. Not offered for new repair orders.</span>
+                        </span>
+                    </label>
+
+                    <label class="at-status-option">
+                        <input type="radio" name="availability" value="inactive"
+                               checked="@(technicianStatus == TechnicianStatus.Inactive)"
+                               @onchange="() => technicianStatus = TechnicianStatus.Inactive" />
+                        <span class="at-radio" aria-hidden="true"></span>
+                        <span class="at-status-text">
+                            <span class="at-status-name">Inactive</span>
+                            <span class="at-status-desc">No longer working here. Kept for history only.</span>
+                        </span>
+                    </label>
+                </div>
+            </section>
+
+            @if (errors.Count > 0)
+            {
+                <div class="at-alert at-alert-danger" role="alert">
+                    <strong>Please fix the following before saving:</strong>
+                    <ul>
+                        @foreach (var error in errors)
+                        {
+                            <li>@error</li>
+                        }
+                    </ul>
+                </div>
+            }
+            else if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="at-alert at-alert-danger" role="alert">@errorMessage</div>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(successMessage))
+            {
+                <div class="at-alert at-alert-success" role="status">@successMessage</div>
+            }
+
+            <div class="at-actions">
+                <a class="at-btn at-btn-secondary" href="/technicians">Cancel</a>
+                <button type="button" class="at-btn at-btn-primary" disabled="@isSaving"
+                        @onclick="SaveAsync">
+                    @(isSaving ? "Saving..." : IsEdit ? "Save changes" : "Save technician")
+                </button>
+            </div>
+        </div>
+
+        <aside class="at-side">
+            <section class="at-card">
+                <h2 class="at-card-title">Summary</h2>
+
+                <dl class="at-summary">
+                    <div class="at-summary-row">
+                        <dt>Technician number</dt>
+                        <dd>@technicianNumberPreview</dd>
+                    </div>
+                    <div class="at-summary-row">
+                        <dt>Name</dt>
+                        <dd>@SummaryName</dd>
+                    </div>
+                    <div class="at-summary-row">
+                        <dt>Specialization</dt>
+                        <dd>@SummarySpecialization</dd>
+                    </div>
+                    <div class="at-summary-row">
+                        <dt>Branch</dt>
+                        <dd>@BranchName</dd>
+                    </div>
+                    <div class="at-summary-row">
+                        <dt>Availability</dt>
+                        <dd>@StatusName</dd>
+                    </div>
+                </dl>
+            </section>
+
+            <section class="at-next">
+                <h2 class="at-next-title">What happens next</h2>
+                <ol>
+                    <li>The technician can be assigned to repair orders.</li>
+                    <li>Their name prints on the job card.</li>
+                    <li>Their workload shows on your dashboard.</li>
+                </ol>
+            </section>
+        </aside>
+    </div>
+</div>
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private IReadOnlyList<BranchOption> branches = Array.Empty<BranchOption>();
+    private int branchId;
+    private string technicianNumberPreview = "—";
+    private string firstName = string.Empty;
+    private string lastName = string.Empty;
+    private string contactNumber = string.Empty;
+    private string dateHired = string.Empty;
+    private string specialization = string.Empty;
+    private TechnicianStatus technicianStatus = TechnicianStatus.Active;
+    private int defaultBranchId;
+    private bool isSaving;
+    private string? errorMessage;
+    private IReadOnlyList<string> errors = Array.Empty<string>();
+    private string? successMessage;
+
+    private bool IsEdit => Id is > 0;
+
+    private string SummaryName
+    {
+        get
+        {
+            var name = $"{firstName.Trim()} {lastName.Trim()}".Trim();
+            return string.IsNullOrWhiteSpace(name) ? "—" : name;
+        }
+    }
+
+    private string SummarySpecialization =>
+        string.IsNullOrWhiteSpace(specialization) ? "General" : specialization.Trim();
+
+    private string BranchName =>
+        branches.FirstOrDefault(branch => branch.Id == branchId)?.Name
+        ?? (branches.Count > 0 ? branches[0].Name : "—");
+
+    private string StatusName => technicianStatus switch
+    {
+        TechnicianStatus.Active => "Available",
+        TechnicianStatus.OnLeave => "On leave",
+        TechnicianStatus.Inactive => "Inactive",
+        _ => "Available"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        _ = int.TryParse(authState.User.FindFirst("branch_id")?.Value, out defaultBranchId);
+
+        try
+        {
+            branches = await TechnicianService.GetBranchOptionsAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+        }
+
+        if (branches.Count > 0 && defaultBranchId <= 0)
+        {
+            defaultBranchId = branches[0].Id;
+        }
+
+        if (IsEdit)
+        {
+            await LoadTechnicianAsync();
+            return;
+        }
+
+        branchId = defaultBranchId;
+
+        try
+        {
+            technicianNumberPreview = await TechnicianService.PeekNextTechnicianNumberAsync();
+        }
+        catch
+        {
+            technicianNumberPreview = "—";
+        }
+    }
+
+    private async Task LoadTechnicianAsync()
+    {
+        errorMessage = null;
+
+        try
+        {
+            var technician = await TechnicianService.GetByIdAsync(Id!.Value);
+
+            if (technician is null)
+            {
+                errorMessage = "That technician could not be found. It may have been removed.";
+                return;
+            }
+
+            technicianNumberPreview = technician.TechnicianNo;
+            firstName = technician.FirstName;
+            lastName = technician.LastName;
+            contactNumber = technician.ContactNumber;
+            specialization = technician.Specialization;
+            branchId = technician.BranchId;
+            technicianStatus = technician.Status;
+            dateHired = technician.DateHired.Year < 1900
+                ? string.Empty
+                : technician.DateHired.ToString("yyyy-MM-dd");
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The technician could not be loaded. Please try again.";
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (isSaving)
+        {
+            return;
+        }
+
+        errorMessage = null;
+        successMessage = null;
+        errors = Validate();
+
+        if (errors.Count > 0)
+        {
+            return;
+        }
+
+        if (branchId <= 0)
+        {
+            errorMessage = "Select a branch for this technician.";
+            return;
+        }
+
+        isSaving = true;
+
+        try
+        {
+            var dateHiredValue = string.IsNullOrWhiteSpace(dateHired)
+                ? DateOnly.FromDateTime(DateTime.Today)
+                : DateOnly.Parse(dateHired);
+
+            var technician = new Technician
+            {
+                BranchId = branchId,
+                FirstName = firstName.Trim(),
+                LastName = lastName.Trim(),
+                ContactNumber = contactNumber.Trim(),
+                Specialization = specialization.Trim(),
+                DateHired = dateHiredValue,
+                Status = technicianStatus
+            };
+
+            if (IsEdit)
+            {
+                var updated = await TechnicianService.UpdateAsync(Id!.Value, technician);
+                successMessage = $"Technician {updated.TechnicianNo} saved.";
+                Navigation.NavigateTo($"/technicians/{updated.Id}");
+                return;
+            }
+
+            var created = await TechnicianService.CreateAsync(technician, branchId);
+            successMessage = $"Technician {created.TechnicianNo} ({created.FirstName} {created.LastName}) saved.";
+            Navigation.NavigateTo($"/technicians/{created.Id}");
+        }
+        catch (InvalidOperationException exception)
+        {
+            errorMessage = exception.Message;
+        }
+        catch (FormatException)
+        {
+            errorMessage = "Enter a valid date hired.";
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The technician could not be saved. Please try again.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private List<string> Validate()
+    {
+        var results = new List<string>();
+
+        if (string.IsNullOrWhiteSpace(firstName))
+        {
+            results.Add("First name is required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(lastName))
+        {
+            results.Add("Last name is required.");
+        }
+
+        if (branchId <= 0)
+        {
+            results.Add("Branch is required.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(dateHired) &&
+            (!DateOnly.TryParse(dateHired, out var parsed) || parsed > DateOnly.FromDateTime(DateTime.Today)))
+        {
+            results.Add("Date hired must be a valid date that is not in the future.");
+        }
+
+        return results;
+    }
+}

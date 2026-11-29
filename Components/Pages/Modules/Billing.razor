@@ -1,0 +1,33 @@
+@page "/billing"
+@attribute [Authorize(Policy = Permissions.BillingView)]
+
+<ModulePlaceholder Title="Billing"
+                   Description="Invoices, payments, receipts, and point of sale.">
+    <div class="d-flex flex-wrap gap-2">
+        <AuthorizeView Policy="@Permissions.BillingInvoice">
+            <button type="button" class="btn btn-primary">Generate invoice</button>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Permissions.BillingPayment">
+            <button type="button" class="btn btn-outline-secondary">Record payment</button>
+        </AuthorizeView>
+        <button type="button" class="btn btn-outline-secondary">Use point of sale</button>
+        <AuthorizeView Policy="@Permissions.BillingDiscount">
+            <button type="button" class="btn btn-outline-secondary">Apply discount</button>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Permissions.BillingRequestVoid">
+            <button type="button" class="btn btn-outline-danger">Request void</button>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Permissions.BillingRequestRefund">
+            <button type="button" class="btn btn-outline-danger">Request refund</button>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Permissions.ApprovalsApproveVoid">
+            <button type="button" class="btn btn-outline-danger">Approve void</button>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Permissions.ApprovalsApproveRefund">
+            <button type="button" class="btn btn-outline-danger">Approve refund</button>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Permissions.ApprovalsApproveDiscount">
+            <button type="button" class="btn btn-outline-danger">Approve large discount</button>
+        </AuthorizeView>
+    </div>
+</ModulePlaceholder>

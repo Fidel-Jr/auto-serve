@@ -1,0 +1,383 @@
+@page "/parts"
+@attribute [Authorize(Policy = Permissions.PartsView)]
+@using System
+@using System.Globalization
+@using System.Security.Claims
+@using AutoServe.Entities.Part
+@using AutoServe.Services.Parts
+@inject IPartsCatalogService PartsCatalog
+@inject AuthenticationStateProvider AuthStateProvider
+
+<div class="pl-parts">
+    <header class="pl-header">
+        <div>
+            <h1 class="pl-title">Parts</h1>
+            <p class="pl-subtitle">
+                <span class="pl-branch-chip">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 9.5 12 4l9 5.5-9 5.5z" />
+                        <path d="M3 9.5V17l9 5 9-5V9.5" />
+                    </svg>
+                    Stock shown for @BranchName
+                </span>
+                Prices are shared by all branches. Stock is kept per branch.
+            </p>
+        </div>
+
+        <div class="pl-header-actions">
+            @if (canManageCategories)
+            {
+                <a class="pl-btn pl-btn-secondary" href="/part-categories">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                         fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4 7h16M4 12h16M4 17h10" />
+                    </svg>
+                    Part categories
+                </a>
+            }
+
+            @if (canCreatePart)
+            {
+                <a class="pl-btn pl-btn-primary" href="/parts/new">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                         fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 5v14M5 12h14" />
+                    </svg>
+                    Add part
+                </a>
+            }
+        </div>
+    </header>
+
+    <div class="pl-stats">
+        <section class="pl-stat">
+            <span class="pl-stat-label">Parts</span>
+            <strong class="pl-stat-value">@stats.Total</strong>
+        </section>
+        <section class="pl-stat">
+            <span class="pl-stat-label">Low stock</span>
+            <strong class="pl-stat-value">@stats.LowStock</strong>
+        </section>
+        <section class="pl-stat">
+            <span class="pl-stat-label">Out of stock</span>
+            <strong class="pl-stat-value">@stats.OutOfStock</strong>
+        </section>
+        <section class="pl-stat">
+            <span class="pl-stat-label">Categories</span>
+            <strong class="pl-stat-value">@stats.Categories</strong>
+        </section>
+    </div>
+
+    <section class="pl-card">
+        <div class="pl-filters">
+            <div class="pl-filter pl-filter-search">
+                <label class="pl-label" for="partSearch">Search</label>
+                <div class="pl-search">
+                    <svg class="pl-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5" />
+                        <path d="M15.8 15.8 21 21" />
+                    </svg>
+                    <input id="partSearch" class="pl-input pl-search-input" type="search"
+                           placeholder="Part name, brand or part number"
+                           @bind="search" @bind:event="oninput" @bind:after="ResetAndLoadAsync" />
+                </div>
+            </div>
+
+            <div class="pl-filter">
+                <label class="pl-label" for="categoryFilter">Category</label>
+                <select id="categoryFilter" class="pl-input pl-select"
+                        @bind="categoryFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="">All categories</option>
+                    @foreach (var category in categories)
+                    {
+                        <option value="@category.Id">@category.Name</option>
+                    }
+                </select>
+            </div>
+
+            <div class="pl-filter">
+                <label class="pl-label" for="stockFilter">Stock level</label>
+                <select id="stockFilter" class="pl-input pl-select"
+                        @bind="stockFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="">All</option>
+                    <option value="@PartStockFilter.InStock">In stock</option>
+                    <option value="@PartStockFilter.LowStock">Low stock</option>
+                    <option value="@PartStockFilter.OutOfStock">Out of stock</option>
+                </select>
+            </div>
+
+            <div class="pl-filter">
+                <label class="pl-label" for="statusFilter">Status</label>
+                <select id="statusFilter" class="pl-input pl-select"
+                        @bind="statusFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="">All</option>
+                    <option value="@PartStatus.Active">Active</option>
+                    <option value="@PartStatus.Inactive">Inactive</option>
+                </select>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="pl-error" role="alert">@errorMessage</div>
+        }
+
+        <div class="pl-table-scroll">
+            <table class="pl-table">
+                <thead>
+                    <tr>
+                        <th>Part number</th>
+                        <th>Part</th>
+                        <th>Category</th>
+                        <th>Unit</th>
+                        <th>Cost</th>
+                        <th>Selling price</th>
+                        <th>In stock</th>
+                        <th>Stock level</th>
+                        <th>Status</th>
+                        <th class="pl-actions-col"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (isLoading)
+                    {
+                        <tr>
+                            <td colspan="10" class="pl-empty" role="status">
+                                <span class="pl-loading">
+                                    <span class="pl-spinner" aria-hidden="true"></span>
+                                    <span>Loading parts...</span>
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                    else if (result is null || result.Items.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="10" class="pl-empty">
+                                @(string.IsNullOrWhiteSpace(search) && string.IsNullOrEmpty(categoryFilter)
+                                    && string.IsNullOrEmpty(stockFilter) && string.IsNullOrEmpty(statusFilter)
+                                    ? "No parts yet. Use Add part to create the first one."
+                                    : "No parts match your filters.")
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var row in result.Items)
+                        {
+                            var part = row.Part;
+                            var level = StockLevelOf(row);
+
+                            <tr>
+                                <td class="pl-code">@part.PartNo</td>
+                                <td class="pl-part">
+                                    <a class="pl-name" href="@($"/parts/{part.Id}/edit")">@part.Name</a>
+                                    <span class="pl-desc">
+                                        @(string.IsNullOrWhiteSpace(part.Brand) ? "No brand" : part.Brand)
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="pl-category">@row.CategoryName</span>
+                                </td>
+                                <td class="pl-unit">@part.Unit</td>
+                                <td class="pl-num">@Peso(part.CostPrice)</td>
+                                <td class="pl-num pl-num-strong">@Peso(part.SellingPrice)</td>
+                                <td class="pl-stock">
+                                    <span class="pl-stock-value">@row.QuantityOnHand</span>
+                                    <span class="pl-stock-reorder">reorder at @row.ReorderLevel</span>
+                                </td>
+                                <td>
+                                    <span class="pl-stock-badge pl-stock-@level">
+                                        @StockLabel(level)
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="pl-status pl-status-@part.Status.ToString().ToLowerInvariant()">
+                                        @part.Status
+                                    </span>
+                                </td>
+                                <td class="pl-row-actions">
+                                    <a class="pl-btn pl-btn-secondary pl-btn-sm"
+                                       href="@($"/parts/{part.Id}/edit")">Edit</a>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="pl-footer">
+            <span class="pl-showing">
+                Showing @StartItem to @EndItem of @(result?.TotalCount ?? 0) parts
+            </span>
+
+            <div class="pl-pager">
+                <button type="button" class="pl-btn pl-btn-secondary pl-btn-sm"
+                        disabled="@(result is null || page <= 1 || isLoading)"
+                        @onclick="() => ChangePageAsync(-1)">
+                    Previous
+                </button>
+                <button type="button" class="pl-btn pl-btn-secondary pl-btn-sm"
+                        disabled="@(result is null || page >= TotalPages || isLoading)"
+                        @onclick="() => ChangePageAsync(1)">
+                    Next
+                </button>
+            </div>
+        </div>
+    </section>
+</div>
+
+@code {
+    private const int PageSize = 8;
+
+    private PartCatalogStats stats = new(0, 0, 0, 0);
+    private PartPage? result;
+    private IReadOnlyList<PartCategory> categories = Array.Empty<PartCategory>();
+    private string search = string.Empty;
+    private string categoryFilter = string.Empty;
+    private string stockFilter = string.Empty;
+    private string statusFilter = string.Empty;
+    private int page = 1;
+    private bool isLoading = true;
+    private string? errorMessage;
+    private int loadVersion;
+
+    private string BranchName { get; set; } = "this branch";
+    private bool canManageCategories;
+    private bool canCreatePart;
+    private int branchId;
+
+    private int StartItem => result is null || result.TotalCount == 0
+        ? 0
+        : ((page - 1) * PageSize) + 1;
+
+    private int EndItem => result is null
+        ? 0
+        : Math.Min(page * PageSize, result.TotalCount);
+
+    private int TotalPages => result is null || result.TotalCount == 0
+        ? 1
+        : (int)Math.Ceiling(result.TotalCount / (double)PageSize);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var branch = authState.User.FindFirst("branch")?.Value;
+
+        _ = int.TryParse(authState.User.FindFirst("branch_id")?.Value, out branchId);
+        canManageCategories = authState.User.HasClaim(PermissionClaims.Type, Permissions.PartCategoriesEdit);
+        canCreatePart = authState.User.HasClaim(PermissionClaims.Type, Permissions.PartsCreate);
+
+        if (!string.IsNullOrWhiteSpace(branch))
+        {
+            BranchName = branch;
+        }
+
+        try
+        {
+            stats = await PartsCatalog.GetStatsAsync(branchId);
+            categories = await PartsCatalog.GetCategoriesAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task ResetAndLoadAsync()
+    {
+        page = 1;
+        await LoadAsync();
+    }
+
+    private async Task ChangePageAsync(int delta)
+    {
+        var target = page + delta;
+
+        if (target < 1 || target > TotalPages)
+        {
+            return;
+        }
+
+        page = target;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var version = ++loadVersion;
+
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var filter = new PartListFilter(
+                branchId,
+                search,
+                int.TryParse(categoryFilter, out var categoryId) && categoryId > 0 ? categoryId : null,
+                ParseStockFilter(stockFilter),
+                ParseStatus(statusFilter),
+                page,
+                PageSize);
+
+            var loaded = await PartsCatalog.GetPageAsync(filter);
+
+            if (version != loadVersion)
+            {
+                return;
+            }
+
+            result = loaded;
+        }
+        catch (Exception exception)
+        {
+            if (version != loadVersion)
+            {
+                return;
+            }
+
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "Parts could not be loaded. Please try again.";
+        }
+        finally
+        {
+            if (version == loadVersion)
+            {
+                isLoading = false;
+            }
+        }
+    }
+
+    private static PartStatus? ParseStatus(string? value) =>
+        Enum.TryParse<PartStatus>(value, ignoreCase: true, out var parsed) ? parsed : null;
+
+    private static PartStockFilter? ParseStockFilter(string? value) =>
+        Enum.TryParse<PartStockFilter>(value, ignoreCase: true, out var parsed) ? parsed : null;
+
+    private static string StockLevelOf(PartListRow row) =>
+        row.QuantityOnHand == 0
+            ? "outofstock"
+            : row.QuantityOnHand <= row.ReorderLevel
+                ? "lowstock"
+                : "instock";
+
+    private static string StockLabel(string level) => level switch
+    {
+        "outofstock" => "Out of stock",
+        "lowstock" => "Low stock",
+        _ => "In stock"
+    };
+
+    private static string Peso(decimal value) =>
+        "₱" + value.ToString("N2", CultureInfo.InvariantCulture);
+}

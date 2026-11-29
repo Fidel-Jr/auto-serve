@@ -1,0 +1,20 @@
+@page "/repair-orders"
+@attribute [Authorize(Policy = Permissions.RepairOrdersView)]
+
+<ModulePlaceholder Title="Repair Orders"
+                   Description="Repair orders, assignments, and progress.">
+    <div class="d-flex flex-wrap gap-2">
+        <AuthorizeView Policy="@Permissions.RepairOrdersCreate">
+            <button type="button" class="btn btn-primary">Create repair order</button>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Permissions.RepairOrdersAssign">
+            <button type="button" class="btn btn-outline-secondary">Assign technician</button>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Permissions.RepairOrdersComplete">
+            <button type="button" class="btn btn-outline-success">Mark completed</button>
+        </AuthorizeView>
+        <AuthorizeView Policy="@Permissions.RepairOrdersViewCosts">
+            <button type="button" class="btn btn-outline-secondary">View costs</button>
+        </AuthorizeView>
+    </div>
+</ModulePlaceholder>

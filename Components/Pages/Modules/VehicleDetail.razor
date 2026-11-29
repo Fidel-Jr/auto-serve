@@ -1,0 +1,241 @@
+@page "/vehicles/{Id:int}"
+@attribute [Authorize(Policy = Permissions.VehiclesView)]
+@using AutoServe.Entities.Customer
+@using AutoServe.Entities.Vehicle
+@using AutoServe.Services.Vehicles
+@inject IVehicleService VehicleService
+
+<div class="vd-vehicle">
+    <nav class="vd-breadcrumb" aria-label="Breadcrumb">
+        <a href="/vehicles">Vehicles</a>
+        <span class="vd-crumb-sep">/</span>
+        <span class="vd-crumb-current">@(vehicle?.VehicleNo ?? "Vehicle")</span>
+    </nav>
+
+    @if (isLoading)
+    {
+        <div class="vd-card vd-loading">Loading vehicle...</div>
+    }
+    else if (vehicle is null)
+    {
+        <div class="vd-card vd-not-found">
+            <h1 class="vd-title">Vehicle not found</h1>
+            <p class="vd-subtitle">@(errorMessage ?? "This vehicle may have been removed.")</p>
+            <a class="vd-btn vd-btn-primary" href="/vehicles">Back to vehicles</a>
+        </div>
+    }
+    else
+    {
+        var isCompany = vehicle.Customer?.CustomerType == CustomerType.Company;
+
+        <header class="vd-header">
+            <div class="vd-heading">
+                <div class="vd-badges">
+                    <span class="vd-status vd-status-@vehicle.Status.ToString().ToLowerInvariant()">
+                        @vehicle.Status
+                    </span>
+                    <span class="vd-chip">@vehicle.VehicleType</span>
+                </div>
+                <h1 class="vd-title">@vehicle.Make @vehicle.Model</h1>
+                <p class="vd-subtitle">
+                    @vehicle.VehicleNo · Plate @vehicle.PlateNumber
+                </p>
+            </div>
+
+            <div class="vd-header-actions">
+                <a class="vd-btn vd-btn-secondary" href="/vehicles">Back to list</a>
+                <a class="vd-btn vd-btn-primary" href="@($"/vehicles/{vehicle.Id}/edit")">Edit vehicle</a>
+            </div>
+        </header>
+
+        <div class="vd-layout">
+            <div class="vd-main">
+                <section class="vd-card">
+                    <h2 class="vd-card-title">Vehicle details</h2>
+
+                    <dl class="vd-details">
+                        <div class="vd-detail">
+                            <dt>Vehicle number</dt>
+                            <dd>@vehicle.VehicleNo</dd>
+                        </div>
+                        <div class="vd-detail">
+                            <dt>Plate number</dt>
+                            <dd>@vehicle.PlateNumber</dd>
+                        </div>
+                        <div class="vd-detail">
+                            <dt>Make</dt>
+                            <dd>@vehicle.Make</dd>
+                        </div>
+                        <div class="vd-detail">
+                            <dt>Model</dt>
+                            <dd>@vehicle.Model</dd>
+                        </div>
+                        <div class="vd-detail">
+                            <dt>Model year</dt>
+                            <dd>@vehicle.ModelYear</dd>
+                        </div>
+                        <div class="vd-detail">
+                            <dt>Vehicle type</dt>
+                            <dd>@vehicle.VehicleType</dd>
+                        </div>
+                        <div class="vd-detail">
+                            <dt>Color</dt>
+                            <dd>@ValueOrDash(vehicle.Color)</dd>
+                        </div>
+                        <div class="vd-detail">
+                            <dt>Chassis or VIN</dt>
+                            <dd>@ValueOrDash(vehicle.ChassisNumber)</dd>
+                        </div>
+                    </dl>
+                </section>
+
+                <section class="vd-card">
+                    <h2 class="vd-card-title">Usage</h2>
+
+                    <dl class="vd-details">
+                        <div class="vd-detail">
+                            <dt>Current mileage</dt>
+                            <dd>@vehicle.CurrentMileage.ToString("N0") km</dd>
+                        </div>
+                        <div class="vd-detail">
+                            <dt>Assigned driver</dt>
+                            <dd>
+                                @(isCompany && !string.IsNullOrWhiteSpace(vehicle.AssignedDriver)
+                                    ? vehicle.AssignedDriver
+                                    : "—")
+                            </dd>
+                        </div>
+                        <div class="vd-detail">
+                            <dt>Status</dt>
+                            <dd>@vehicle.Status</dd>
+                        </div>
+                    </dl>
+                </section>
+
+                <section class="vd-card">
+                    <div class="vd-card-head">
+                        <h2 class="vd-card-title mb-0">Owner</h2>
+                        @if (vehicle.Customer is not null)
+                        {
+                            <a class="vd-link" href="@($"/customers/{vehicle.Customer.Id}")">Open customer</a>
+                        }
+                    </div>
+
+                    @if (vehicle.Customer is null)
+                    {
+                        <p class="vd-empty">No owner is linked to this vehicle.</p>
+                    }
+                    else
+                    {
+                        <div class="vd-owner">
+                            <div>
+                                <h3 class="vd-owner-name">@vehicle.Customer.Name</h3>
+                                <p class="vd-owner-meta">@vehicle.Customer.CustomerNo</p>
+                            </div>
+                            <span class="vd-chip">@(isCompany ? "Company" : "Individual")</span>
+                        </div>
+
+                        <dl class="vd-details vd-owner-details">
+                            <div class="vd-detail">
+                                <dt>Contact number</dt>
+                                <dd>@ValueOrDash(vehicle.Customer.ContactNumber)</dd>
+                            </div>
+                            <div class="vd-detail">
+                                <dt>Payment terms</dt>
+                                <dd>@(vehicle.Customer.PaymentTerm == PaymentTerms.CompanyAccount
+                                    ? "Company account"
+                                    : "Pays after service")</dd>
+                            </div>
+                        </dl>
+                    }
+                </section>
+            </div>
+
+            <aside class="vd-side">
+                <section class="vd-card">
+                    <h2 class="vd-card-title">Summary</h2>
+
+                    <dl class="vd-summary">
+                        <div class="vd-summary-row">
+                            <dt>Vehicle number</dt>
+                            <dd>@vehicle.VehicleNo</dd>
+                        </div>
+                        <div class="vd-summary-row">
+                            <dt>Plate</dt>
+                            <dd>@vehicle.PlateNumber</dd>
+                        </div>
+                        <div class="vd-summary-row">
+                            <dt>Owner</dt>
+                            <dd>@(vehicle.Customer?.Name ?? "—")</dd>
+                        </div>
+                        <div class="vd-summary-row">
+                            <dt>Mileage</dt>
+                            <dd>@vehicle.CurrentMileage.ToString("N0") km</dd>
+                        </div>
+                        <div class="vd-summary-row">
+                            <dt>Created</dt>
+                            <dd>@FormatDate(vehicle.CreatedAt)</dd>
+                        </div>
+                        <div class="vd-summary-row">
+                            <dt>Last updated</dt>
+                            <dd>@FormatDate(vehicle.UpdatedAt)</dd>
+                        </div>
+                    </dl>
+                </section>
+
+                <section class="vd-next">
+                    <h2 class="vd-next-title">Quick actions</h2>
+                    <div class="vd-quick">
+                        <a class="vd-btn vd-btn-secondary" href="@($"/vehicles/{vehicle.Id}/edit")">Edit vehicle</a>
+                        <a class="vd-btn vd-btn-secondary" href="/vehicles">Back to vehicles</a>
+                    </div>
+                </section>
+            </aside>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private Vehicle? vehicle;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Id <= 0)
+        {
+            isLoading = false;
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            vehicle = await VehicleService.GetByIdAsync(Id);
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The vehicle could not be loaded. Please try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static string ValueOrDash(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "—" : value;
+
+    private static string FormatDate(DateTime value) =>
+        value.ToLocalTime().ToString("MMM d, yyyy");
+}

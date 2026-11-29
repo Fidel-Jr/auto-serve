@@ -1,0 +1,626 @@
+@page "/vehicles/new"
+@page "/vehicles/{Id:int}/edit"
+@attribute [Authorize(Policy = Permissions.VehiclesView)]
+@using AutoServe.Entities.Customer
+@using AutoServe.Entities.Vehicle
+@using AutoServe.Services.Customers
+@using AutoServe.Services.Vehicles
+@inject IVehicleService VehicleService
+@inject ICustomerService CustomerService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+
+<div class="av-vehicle">
+    <nav class="av-breadcrumb" aria-label="Breadcrumb">
+        <a href="/vehicles">Vehicles</a>
+        <span class="av-crumb-sep">/</span>
+        @if (IsEdit)
+        {
+            <a href="@($"/vehicles/{Id}")">@vehicleNumberPreview</a>
+            <span class="av-crumb-sep">/</span>
+            <span class="av-crumb-current">Edit</span>
+        }
+        else
+        {
+            <span class="av-crumb-current">New vehicle</span>
+        }
+    </nav>
+
+    <h1 class="av-title">@(IsEdit ? "Edit vehicle" : "Add vehicle")</h1>
+    <p class="av-subtitle">
+        @(IsEdit
+            ? "Update the vehicle's owner, details, usage, and status."
+            : "Every vehicle belongs to a customer. Check the plate number first to avoid duplicates.")
+    </p>
+
+    <div class="av-layout">
+        <div class="av-main">
+            <section class="av-card">
+                <h2 class="av-card-title">Owner <span class="av-required">*</span></h2>
+
+                <div class="av-field">
+                    <label class="av-label" for="ownerSearch">Search customer by name or number</label>
+                    <div class="av-search">
+                        <svg class="av-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                             fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                             stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="11" cy="11" r="6.5" />
+                            <path d="M15.8 15.8 21 21" />
+                        </svg>
+                        <input id="ownerSearch" class="av-input av-search-input" type="search"
+                               placeholder="e.g. Juan Dela Cruz or CUST-0002"
+                               @bind="ownerSearch" @bind:event="oninput" @bind:after="SearchCustomersAsync" />
+                    </div>
+                </div>
+
+                <div class="av-owner-list" role="radiogroup" aria-label="Customer">
+                    @if (isLoadingCustomers)
+                    {
+                        <p class="av-help av-owner-help">Loading customers...</p>
+                    }
+                    else if (customers.Count == 0)
+                    {
+                        <p class="av-help av-owner-help">
+                            No active customers match your search.
+                        </p>
+                    }
+                    else
+                    {
+                        @foreach (var customer in customers)
+                        {
+                            var isCompany = customer.CustomerType == CustomerType.Company;
+
+                            <button type="button"
+                                    class="av-owner-row @(selectedCustomer?.Id == customer.Id ? "is-selected" : null)"
+                                    role="radio" aria-checked="@(selectedCustomer?.Id == customer.Id)"
+                                    @onclick="() => SelectOwner(customer)">
+                                <span class="av-owner-info">
+                                    <span class="av-owner-name">@customer.Name</span>
+                                    <span class="av-owner-no">@customer.CustomerNo</span>
+                                </span>
+                                <span class="av-badge">@(isCompany ? "Company" : "Individual")</span>
+                            </button>
+                        }
+                    }
+                </div>
+
+                <p class="av-help av-owner-help">
+                    Customer not in the list? <a href="/customers">Add a new customer</a> first, then come back.
+                </p>
+            </section>
+
+            <section class="av-card">
+                <h2 class="av-card-title">Vehicle details</h2>
+
+                <div class="av-field">
+                    <label class="av-label" for="vehicleNumber">Vehicle number</label>
+                    <input id="vehicleNumber" class="av-input av-input-readonly" type="text"
+                           value="@vehicleNumberPreview" readonly />
+                    <p class="av-help">
+                        @(IsEdit ? "This number cannot be changed." : "Assigned automatically when you save.")
+                    </p>
+                </div>
+
+                <div class="av-row">
+                    <div class="av-field">
+                        <label class="av-label" for="plateNumber">
+                            Plate number <span class="av-required">*</span>
+                        </label>
+                        <input id="plateNumber" class="av-input" type="text" maxlength="15"
+                               placeholder="E.g. NAB 4821" @bind="plateNumber" />
+                    </div>
+
+                    <div class="av-field">
+                        <label class="av-label" for="vehicleType">
+                            Vehicle type <span class="av-required">*</span>
+                        </label>
+                        <select id="vehicleType" class="av-input av-select" @bind="vehicleType">
+                            <option value="">Select type</option>
+                            @foreach (var type in Enum.GetValues<VehicleType>())
+                            {
+                                <option value="@type">@type</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+
+                <div class="av-row">
+                    <div class="av-field">
+                        <label class="av-label" for="make">Make <span class="av-required">*</span></label>
+                        <input id="make" class="av-input" type="text" maxlength="50"
+                               placeholder="e.g. Toyota" @bind="make" />
+                    </div>
+
+                    <div class="av-field">
+                        <label class="av-label" for="model">Model <span class="av-required">*</span></label>
+                        <input id="model" class="av-input" type="text" maxlength="50"
+                               placeholder="e.g. Vios" @bind="model" />
+                    </div>
+                </div>
+
+                <div class="av-row">
+                    <div class="av-field">
+                        <label class="av-label" for="modelYear">
+                            Model year <span class="av-required">*</span>
+                        </label>
+                        <input id="modelYear" class="av-input" type="text" maxlength="4"
+                               placeholder="e.g. 2018" @bind="modelYear" />
+                    </div>
+
+                    <div class="av-field">
+                        <label class="av-label" for="color">Color <span class="av-optional">(optional)</span></label>
+                        <input id="color" class="av-input" type="text" maxlength="30"
+                               placeholder="e.g. Silver" @bind="color" />
+                    </div>
+                </div>
+
+                <div class="av-field av-field-chassis">
+                    <label class="av-label" for="chassis">
+                        Chassis or VIN <span class="av-optional">(optional)</span>
+                    </label>
+                    <input id="chassis" class="av-input" type="text" maxlength="30"
+                           placeholder="Found on the registration papers or the vehicle" @bind="chassis" />
+                </div>
+            </section>
+
+            <section class="av-card">
+                <h2 class="av-card-title">Usage</h2>
+
+                <div class="av-row">
+                    <div class="av-field">
+                        <label class="av-label" for="mileage">
+                            Current mileage <span class="av-optional">(optional)</span>
+                        </label>
+                        <div class="av-unit-field">
+                            <input id="mileage" class="av-input" type="text" maxlength="7"
+                                   placeholder="e.g. 64200" @bind="mileage" />
+                            <span class="av-unit">km</span>
+                        </div>
+                        <p class="av-help">
+                            The mileage at each visit is also recorded on the repair order.
+                        </p>
+                    </div>
+
+                    <div class="av-field">
+                        <label class="av-label" for="assignedDriver">
+                            Assigned driver <span class="av-optional">(company vehicles only)</span>
+                        </label>
+                        <input id="assignedDriver" class="av-input av-input-driver" type="text" maxlength="70"
+                               placeholder="@(IsCompanyOwner ? "e.g. Maria Santos" : "Not used for this owner")"
+                               disabled="@(!IsCompanyOwner)" @bind="assignedDriver" />
+                        <p class="av-help">Available only when the owner is a company.</p>
+                    </div>
+                </div>
+            </section>
+
+            <section class="av-card">
+                <h2 class="av-card-title">Status</h2>
+
+                <div class="av-field av-field-status">
+                    <label class="av-label" for="vehicleStatus">Vehicle status</label>
+                    <select id="vehicleStatus" class="av-input av-select" @bind="status">
+                        @foreach (var option in Enum.GetValues<VehicleStatus>())
+                        {
+                            <option value="@option">@option</option>
+                        }
+                    </select>
+                    <p class="av-help">
+                        Inactive vehicles stay in the records but are hidden at check-in, for example
+                        a vehicle that was sold.
+                    </p>
+                </div>
+            </section>
+
+            @if (errors.Count > 0)
+            {
+                <div class="av-alert av-alert-danger" role="alert">
+                    <strong>Please fix the following before saving:</strong>
+                    <ul>
+                        @foreach (var error in errors)
+                        {
+                            <li>@error</li>
+                        }
+                    </ul>
+                </div>
+            }
+            else if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="av-alert av-alert-danger" role="alert">@errorMessage</div>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(successMessage))
+            {
+                <div class="av-alert av-alert-success" role="status">@successMessage</div>
+            }
+
+            <div class="av-actions">
+                <a class="av-btn av-btn-secondary" href="@(IsEdit ? $"/vehicles/{Id}" : "/vehicles")">Cancel</a>
+                <button type="button" class="av-btn av-btn-primary" disabled="@isSaving"
+                        @onclick="SaveAsync">
+                    @(isSaving ? "Saving..." : IsEdit ? "Save changes" : "Save vehicle")
+                </button>
+            </div>
+        </div>
+
+        <aside class="av-side">
+            <section class="av-card">
+                <h2 class="av-card-title">Summary</h2>
+
+                <dl class="av-summary">
+                    <div class="av-summary-row">
+                        <dt>Vehicle number</dt>
+                        <dd>@vehicleNumberPreview</dd>
+                    </div>
+                    <div class="av-summary-row">
+                        <dt>Owner</dt>
+                        <dd>@(SelectedOwnerName ?? "—")</dd>
+                    </div>
+                    <div class="av-summary-row">
+                        <dt>Plate</dt>
+                        <dd>@SummaryPlate</dd>
+                    </div>
+                    <div class="av-summary-row">
+                        <dt>Vehicle</dt>
+                        <dd>@SummaryVehicle</dd>
+                    </div>
+                    <div class="av-summary-row">
+                        <dt>Recorded by</dt>
+                        <dd>
+                            <AuthorizeView>
+                                <Authorized>
+                                    @context.User.FindFirst(ClaimTypes.Role)?.Value@(BranchSuffix(context.User))
+                                </Authorized>
+                            </AuthorizeView>
+                        </dd>
+                    </div>
+                </dl>
+            </section>
+
+            @* <section class="av-next">
+                <h2 class="av-next-title">@(IsEdit ? "About this record" : "What happens next")</h2>
+                <ol>
+                    @if (IsEdit)
+                    {
+                        <li>Changes apply to future repair orders.</li>
+                        <li>History already recorded stays as it was.</li>
+                        <li>Set the vehicle to Inactive when it is sold.</li>
+                    }
+                    else
+                    {
+                        <li>The vehicle appears in the search at check-in.</li>
+                        <li>Create a repair order for it.</li>
+                        <li>Print the job card for the technician.</li>
+                    }
+                </ol>
+            </section> *@
+        </aside>
+    </div>
+</div>
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private readonly List<Customer> customers = new();
+    private Customer? selectedCustomer;
+    private string ownerSearch = string.Empty;
+    private bool isLoadingCustomers = true;
+    private int searchVersion;
+
+    private string vehicleNumberPreview = "—";
+    private string plateNumber = string.Empty;
+    private VehicleType? vehicleType = VehicleType.Car;
+    private string make = string.Empty;
+    private string model = string.Empty;
+    private string modelYear = string.Empty;
+    private string color = string.Empty;
+    private string chassis = string.Empty;
+    private string mileage = string.Empty;
+    private string assignedDriver = string.Empty;
+    private VehicleStatus status = VehicleStatus.Active;
+
+    private int branchId;
+    private bool isSaving;
+    private string? errorMessage;
+    private IReadOnlyList<string> errors = Array.Empty<string>();
+    private string? successMessage;
+
+    private bool IsCompanyOwner => selectedCustomer?.CustomerType == CustomerType.Company;
+    private string? SelectedOwnerName => selectedCustomer?.Name;
+
+    private bool IsEdit => Id is > 0;
+
+    private string SummaryPlate =>
+        string.IsNullOrWhiteSpace(plateNumber) ? "—" : plateNumber.Trim();
+
+    private string SummaryVehicle
+    {
+        get
+        {
+            var parts = new[] { make?.Trim(), model?.Trim() }
+                .Where(part => !string.IsNullOrWhiteSpace(part))
+                .ToArray();
+
+            if (parts.Length == 0)
+            {
+                return "—";
+            }
+
+            var name = string.Join(" ", parts);
+            return string.IsNullOrWhiteSpace(modelYear) ? name : $"{name} ({modelYear.Trim()})";
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        _ = int.TryParse(authState.User.FindFirst("branch_id")?.Value, out branchId);
+
+        var requiredPermission = IsEdit ? Permissions.VehiclesEdit : Permissions.VehiclesCreate;
+
+        if (!authState.User.HasClaim(PermissionClaims.Type, requiredPermission))
+        {
+            Navigation.NavigateTo("/vehicles");
+            return;
+        }
+
+        if (IsEdit)
+        {
+            await LoadVehicleAsync();
+        }
+        else
+        {
+            await RefreshPreviewAsync();
+        }
+
+        await LoadCustomersAsync();
+    }
+
+    private async Task LoadVehicleAsync()
+    {
+        errorMessage = null;
+
+        try
+        {
+            var vehicle = await VehicleService.GetByIdAsync(Id!.Value);
+
+            if (vehicle is null)
+            {
+                errorMessage = "That vehicle could not be found. It may have been removed.";
+                return;
+            }
+
+            vehicleNumberPreview = vehicle.VehicleNo;
+            plateNumber = vehicle.PlateNumber;
+            vehicleType = vehicle.VehicleType;
+            make = vehicle.Make;
+            model = vehicle.Model;
+            modelYear = vehicle.ModelYear.ToString();
+            color = vehicle.Color;
+            chassis = vehicle.ChassisNumber;
+            mileage = vehicle.CurrentMileage == 0 ? string.Empty : vehicle.CurrentMileage.ToString();
+            assignedDriver = vehicle.AssignedDriver;
+            status = vehicle.Status;
+
+            if (vehicle.Customer is not null)
+            {
+                selectedCustomer = vehicle.Customer;
+            }
+            else if (vehicle.CustomerId > 0)
+            {
+                var owner = await CustomerService.GetDetailAsync(vehicle.CustomerId);
+                selectedCustomer = owner?.Customer;
+            }
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The vehicle could not be loaded. Please try again.";
+        }
+    }
+
+    private async Task RefreshPreviewAsync()
+    {
+        try
+        {
+            vehicleNumberPreview = await VehicleService.PeekNextVehicleNumberAsync();
+        }
+        catch
+        {
+            vehicleNumberPreview = "—";
+        }
+    }
+
+    private Task SearchCustomersAsync() => LoadCustomersAsync();
+
+    private async Task LoadCustomersAsync()
+    {
+        var version = ++searchVersion;
+
+        isLoadingCustomers = true;
+
+        try
+        {
+            var results = await CustomerService.SearchAsync(ownerSearch);
+
+            if (version != searchVersion)
+            {
+                return;
+            }
+
+            customers.Clear();
+            customers.AddRange(results);
+
+            if (selectedCustomer is not null && customers.All(c => c.Id != selectedCustomer.Id))
+            {
+                customers.Insert(0, selectedCustomer);
+            }
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+        }
+        finally
+        {
+            if (version == searchVersion)
+            {
+                isLoadingCustomers = false;
+            }
+        }
+    }
+
+    private void SelectOwner(Customer customer)
+    {
+        selectedCustomer = customer;
+
+        if (!IsCompanyOwner)
+        {
+            assignedDriver = string.Empty;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (isSaving)
+        {
+            return;
+        }
+
+        errorMessage = null;
+        successMessage = null;
+        errors = Validate();
+
+        if (errors.Count > 0)
+        {
+            return;
+        }
+
+        if (!IsEdit && branchId <= 0)
+        {
+            errorMessage = "Cannot determine your branch. Sign in again and retry.";
+            return;
+        }
+
+        isSaving = true;
+
+        try
+        {
+            var vehicle = new Vehicle
+            {
+                CustomerId = selectedCustomer!.Id,
+                PlateNumber = plateNumber.Trim(),
+                Make = make.Trim(),
+                Model = model.Trim(),
+                ModelYear = int.Parse(modelYear.Trim()),
+                VehicleType = vehicleType ?? VehicleType.Other,
+                Color = Clean(color),
+                ChassisNumber = Clean(chassis),
+                CurrentMileage = string.IsNullOrWhiteSpace(mileage) ? 0 : int.Parse(mileage.Trim()),
+                AssignedDriver = IsCompanyOwner ? Clean(assignedDriver) : string.Empty,
+                Status = status
+            };
+
+            if (IsEdit)
+            {
+                var updated = await VehicleService.UpdateAsync(Id!.Value, vehicle);
+                successMessage = $"Vehicle {updated.VehicleNo} ({updated.PlateNumber}) saved.";
+                Navigation.NavigateTo($"/vehicles/{updated.Id}");
+                return;
+            }
+
+            var created = await VehicleService.CreateAsync(vehicle, branchId);
+
+            successMessage = $"Vehicle {created.VehicleNo} ({created.PlateNumber}) saved.";
+            ResetForm();
+            await RefreshPreviewAsync();
+            await LoadCustomersAsync();
+        }
+        catch (InvalidOperationException exception)
+        {
+            errorMessage = exception.Message;
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The vehicle could not be saved. Please try again.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private List<string> Validate()
+    {
+        var results = new List<string>();
+
+        if (selectedCustomer is null)
+        {
+            results.Add("Select the customer who owns this vehicle.");
+        }
+
+        if (string.IsNullOrWhiteSpace(plateNumber))
+        {
+            results.Add("Plate number is required.");
+        }
+
+        if (vehicleType is null)
+        {
+            results.Add("Vehicle type is required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(make))
+        {
+            results.Add("Make is required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(model))
+        {
+            results.Add("Model is required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(modelYear))
+        {
+            results.Add("Model year is required.");
+        }
+        else if (!int.TryParse(modelYear.Trim(), out var year) || year < 1900 || year > DateTime.UtcNow.Year + 1)
+        {
+            results.Add($"Enter a valid model year between 1900 and {DateTime.UtcNow.Year + 1}.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(mileage))
+        {
+            if (!int.TryParse(mileage.Trim(), out var currentMileage) || currentMileage < 0)
+            {
+                results.Add("Current mileage must be a whole, non-negative number.");
+            }
+        }
+
+        return results;
+    }
+
+    private static string Clean(string? value) => value?.Trim() ?? string.Empty;
+
+    private void ResetForm()
+    {
+        selectedCustomer = null;
+        ownerSearch = string.Empty;
+        plateNumber = string.Empty;
+        vehicleType = VehicleType.Car;
+        make = string.Empty;
+        model = string.Empty;
+        modelYear = string.Empty;
+        color = string.Empty;
+        chassis = string.Empty;
+        mileage = string.Empty;
+        assignedDriver = string.Empty;
+        status = VehicleStatus.Active;
+        errors = Array.Empty<string>();
+        errorMessage = null;
+    }
+
+    private static string BranchSuffix(ClaimsPrincipal user)
+    {
+        var branch = user.FindFirst("branch")?.Value;
+        return string.IsNullOrWhiteSpace(branch) ? string.Empty : $", {branch}";
+    }
+}

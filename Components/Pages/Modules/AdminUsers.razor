@@ -1,0 +1,11 @@
+@page "/admin/users"
+@attribute [Authorize(Policy = Permissions.UsersView)]
+
+<ModulePlaceholder Title="Users"
+                   Description="Create and manage user accounts.">
+    <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-primary">Create user</button>
+        <button type="button" class="btn btn-outline-secondary">Edit user</button>
+        <button type="button" class="btn btn-outline-danger">Deactivate user</button>
+    </div>
+</ModulePlaceholder>

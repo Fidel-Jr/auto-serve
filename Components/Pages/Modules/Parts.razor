@@ -1,0 +1,710 @@
+@page "/parts/new"
+@page "/parts/{Id:int}/edit"
+@attribute [Authorize(Policy = Permissions.PartsView)]
+@using System.Globalization
+@using AutoServe.Entities.Part
+@using AutoServe.Services.Parts
+@inject IPartsCatalogService PartsCatalog
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+
+<div class="pe-part">
+    <nav class="pe-breadcrumb" aria-label="Breadcrumb">
+        <a href="/parts">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15"
+                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 12H5M11 18l-6-6 6-6" />
+            </svg>
+            Back to parts
+        </a>
+    </nav>
+
+    <h1 class="pe-title">@(IsEdit ? "Edit part" : "Add part")</h1>
+    <p class="pe-subtitle">Part details and prices are shared by all branches. Stock is kept per branch.</p>
+
+    <div class="pe-layout">
+        <div class="pe-main">
+            <section class="pe-card">
+                <h2 class="pe-card-title">Part details</h2>
+
+                <div class="pe-row">
+                    <div class="pe-field">
+                        <label class="pe-label" for="partNumber">Part number</label>
+                        <input id="partNumber" class="pe-input pe-input-readonly" type="text"
+                               value="@partNumberPreview" readonly />
+                        <p class="pe-help">
+                            @(IsEdit ? "This number cannot be changed." : "Assigned automatically when saved.")
+                        </p>
+                    </div>
+
+                    <div class="pe-field">
+                        <label class="pe-label" for="partCategory">
+                            Category <span class="pe-required">*</span>
+                        </label>
+                        <select id="partCategory" class="pe-input pe-select" @bind="categoryId">
+                            <option value="">Select a category</option>
+                            @foreach (var category in categories)
+                            {
+                                <option value="@category.Id">@category.Name</option>
+                            }
+                        </select>
+                        <p class="pe-help">
+                            Need a new one? Part categories are managed by the Owner on the Part categories page.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="pe-row pe-row-3">
+                    <div class="pe-field">
+                        <label class="pe-label" for="partName">
+                            Part name <span class="pe-required">*</span>
+                        </label>
+                        <input id="partName" class="pe-input" type="text" maxlength="150"
+                               placeholder="e.g. Front brake pad set" @bind="name" />
+                    </div>
+
+                    <div class="pe-field">
+                        <label class="pe-label" for="partBrand">
+                            Brand <span class="pe-optional">(optional)</span>
+                        </label>
+                        <input id="partBrand" class="pe-input" type="text" maxlength="50"
+                               placeholder="e.g. Bendix" @bind="brand" />
+                    </div>
+
+                    <div class="pe-field">
+                        <label class="pe-label" for="partUnit">
+                            Unit <span class="pe-required">*</span>
+                        </label>
+                        <select id="partUnit" class="pe-input pe-select" @bind="unit">
+                            <option value="">Select</option>
+                            @foreach (var option in UnitOptions)
+                            {
+                                <option value="@option">@option</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+
+                <div class="pe-field">
+                    <label class="pe-label" for="compatibleVehicles">
+                        Description <span class="pe-optional">(optional)</span>
+                    </label>
+                    <textarea id="compatibleVehicles" class="pe-input pe-textarea" maxlength="255"
+                              placeholder="e.g. Toyota Vios 2014–2020, Toyota Yaris 2015–2019"
+                              @bind="description"></textarea>
+                    <div class="pe-counter">
+                        @description.Length / 255
+                    </div>
+                </div>
+            </section>
+
+            <section class="pe-card">
+                <h2 class="pe-card-title">Prices and supplier</h2>
+
+                <div class="pe-row">
+                    <div class="pe-field">
+                        <label class="pe-label" for="costPrice">
+                            Cost price <span class="pe-required">*</span>
+                        </label>
+                        <div class="pe-money">
+                            <span class="pe-money-prefix" aria-hidden="true">₱</span>
+                            <input id="costPrice" class="pe-input pe-money-input" type="text"
+                                   inputmode="decimal" maxlength="12" placeholder="e.g. 1150.00"
+                                   @bind="costPriceRaw" />
+                        </div>
+                        <p class="pe-help">What the shop pays the supplier.</p>
+                    </div>
+
+                    <div class="pe-field">
+                        <label class="pe-label" for="sellingPrice">
+                            Selling price <span class="pe-required">*</span>
+                        </label>
+                        <div class="pe-money">
+                            <span class="pe-money-prefix" aria-hidden="true">₱</span>
+                            <input id="sellingPrice" class="pe-input pe-money-input" type="text"
+                                   inputmode="decimal" maxlength="12" placeholder="e.g. 1650.00"
+                                   @bind="sellingPriceRaw" />
+                        </div>
+                        <p class="pe-help">What the customer pays.</p>
+                    </div>
+                </div>
+
+                <div class="pe-field">
+                    <label class="pe-label" for="preferredSupplier">
+                        Preferred supplier <span class="pe-optional">(optional)</span>
+                    </label>
+                    <select id="preferredSupplier" class="pe-input pe-select" @bind="supplierId">
+                        <option value="">No preferred supplier</option>
+                        @foreach (var supplier in suppliers)
+                        {
+                            <option value="@supplier.Id">@supplier.Name</option>
+                        }
+                    </select>
+                    <p class="pe-help">
+                        Used as the default when creating a purchase order.
+                        <a href="/suppliers">Manage suppliers</a>.
+                    </p>
+                </div>
+            </section>
+
+            <section class="pe-card">
+                <h2 class="pe-card-title">Stock per branch</h2>
+                <p class="pe-help pe-stock-intro">
+                    Set the quantity on hand and reorder level for each branch. A part below or at
+                    its reorder level is shown as low stock on the Parts list.
+                    @if (!canManageAllBranches)
+                    {
+                        <span>You can only update stock for your own branch.</span>
+                    }
+                </p>
+
+                @if (stockRows.Count == 0)
+                {
+                    <p class="pe-help">No active branches were found.</p>
+                }
+                else
+                {
+                    <div class="pe-stock-table">
+                        <div class="pe-stock-head">
+                            <span>Branch</span>
+                            <span>On hand</span>
+                            <span>Reorder level</span>
+                            <span>Stock level</span>
+                        </div>
+
+                        @foreach (var stock in stockRows)
+                        {
+                            <div class="pe-stock-row">
+                                <span class="pe-stock-branch">
+                                    <span class="pe-stock-branch-name">@stock.BranchName</span>
+                                    <span class="pe-stock-branch-note">
+                                        @if (stock.IsCurrentBranch)
+                                        {
+                                            <span>Your branch</span>
+                                        }
+                                        else
+                                        {
+                                            <span>@stock.BranchCode</span>
+                                        }
+                                    </span>
+                                </span>
+                                <span>
+                                    @if (canEditStock)
+                                    {
+                                        <input class="pe-input pe-stock-input" type="text" inputmode="numeric"
+                                               maxlength="5" aria-label="@("On hand for " + stock.BranchName)"
+                                               @bind="stock.QuantityRaw" @bind:event="oninput" />
+                                    }
+                                    else
+                                    {
+                                        <span class="pe-stock-value">@stock.QuantityRaw</span>
+                                    }
+                                </span>
+                                <span>
+                                    @if (canEditStock)
+                                    {
+                                        <input class="pe-input pe-stock-input" type="text" inputmode="numeric"
+                                               maxlength="5" aria-label="@("Reorder level for " + stock.BranchName)"
+                                               @bind="stock.ReorderRaw" @bind:event="oninput" />
+                                    }
+                                    else
+                                    {
+                                        <span class="pe-stock-value">@stock.ReorderRaw</span>
+                                    }
+                                </span>
+                                <span>
+                                    <span class="pe-stock-badge pe-stock-@stock.Level">
+                                        @stock.LevelLabel
+                                    </span>
+                                </span>
+                            </div>
+                        }
+                    </div>
+                }
+            </section>
+
+            <section class="pe-card">
+                <h2 class="pe-card-title">Status</h2>
+
+                <div class="pe-status-grid">
+                    <label class="pe-status-option">
+                        <input type="radio" name="partStatus" value="active"
+                               checked="@(status == PartStatus.Active)"
+                               @onchange="() => status = PartStatus.Active" />
+                        <span class="pe-radio" aria-hidden="true"></span>
+                        <span class="pe-status-text">
+                            <span class="pe-status-name">Active</span>
+                            <span class="pe-status-desc">Can be used on estimates, POS and purchase orders.</span>
+                        </span>
+                    </label>
+
+                    <label class="pe-status-option">
+                        <input type="radio" name="partStatus" value="inactive"
+                               checked="@(status == PartStatus.Inactive)"
+                               @onchange="() => status = PartStatus.Inactive" />
+                        <span class="pe-radio" aria-hidden="true"></span>
+                        <span class="pe-status-text">
+                            <span class="pe-status-name">Inactive</span>
+                            <span class="pe-status-desc">Hidden from new work. Old records keep it.</span>
+                        </span>
+                    </label>
+                </div>
+            </section>
+
+            @if (errors.Count > 0)
+            {
+                <div class="pe-alert pe-alert-danger" role="alert">
+                    <strong>Please fix the following before saving:</strong>
+                    <ul>
+                        @foreach (var error in errors)
+                        {
+                            <li>@error</li>
+                        }
+                    </ul>
+                </div>
+            }
+            else if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="pe-alert pe-alert-danger" role="alert">@errorMessage</div>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(successMessage))
+            {
+                <div class="pe-alert pe-alert-success" role="status">@successMessage</div>
+            }
+
+            <div class="pe-actions">
+                <button type="button" class="pe-btn pe-btn-primary" disabled="@isSaving"
+                        @onclick="SaveAsync">
+                    @(isSaving ? "Saving..." : IsEdit ? "Save changes" : "Save part")
+                </button>
+                <button type="button" class="pe-btn pe-btn-secondary" disabled="@isSaving"
+                        @onclick="Cancel">
+                    Cancel
+                </button>
+            </div>
+        </div>
+
+        <aside class="pe-side">
+            <section class="pe-card">
+                <h2 class="pe-card-title">Summary</h2>
+
+                <dl class="pe-summary">
+                    <div class="pe-summary-row">
+                        <dt>Part number</dt>
+                        <dd>@partNumberPreview</dd>
+                    </div>
+                    <div class="pe-summary-row">
+                        <dt>Category</dt>
+                        <dd>@CategoryName</dd>
+                    </div>
+                    <div class="pe-summary-row">
+                        <dt>Cost price</dt>
+                        <dd>@(CostPrice is { } cost ? Peso(cost) : "—")</dd>
+                    </div>
+                    <div class="pe-summary-row">
+                        <dt>Selling price</dt>
+                        <dd>@(SellingPrice is { } selling ? Peso(selling) : "—")</dd>
+                    </div>
+                </dl>
+
+                <div class="pe-summary-total">
+                    <div class="pe-summary-row">
+                        <dt>Margin</dt>
+                        <dd>@MarginText</dd>
+                    </div>
+                </div>
+
+                <p class="pe-help pe-summary-note">
+                    Margin is the selling price minus the cost, as a share of the selling price.
+                </p>
+            </section>
+        </aside>
+    </div>
+</div>
+
+@code {
+    private static readonly string[] UnitOptions =
+    {
+        "pc", "set", "pair", "liter", "quart", "gallon", "kg", "box", "roll", "kit"
+    };
+
+    [Parameter] public int? Id { get; set; }
+
+    private IReadOnlyList<PartCategory> categories = Array.Empty<PartCategory>();
+    private IReadOnlyList<Supplier> suppliers = Array.Empty<Supplier>();
+    private List<BranchStockRow> stockRows = new();
+    private int? categoryId;
+    private string supplierId = string.Empty;
+    private string name = string.Empty;
+    private string brand = string.Empty;
+    private string unit = string.Empty;
+    private string description = string.Empty;
+    private string costPriceRaw = string.Empty;
+    private string sellingPriceRaw = string.Empty;
+    private PartStatus status = PartStatus.Active;
+
+    private int branchId;
+    private bool canManageAllBranches;
+    private bool canEditStock;
+    private string partNumberPreview = "—";
+    private bool isSaving;
+    private string? errorMessage;
+    private IReadOnlyList<string> errors = Array.Empty<string>();
+    private string? successMessage;
+
+    private bool IsEdit => Id is > 0;
+
+    private decimal? CostPrice => TryParseDecimal(costPriceRaw, out var value) ? value : null;
+
+    private decimal? SellingPrice => TryParseDecimal(sellingPriceRaw, out var value) ? value : null;
+
+    private decimal? Margin =>
+        CostPrice is { } cost && SellingPrice is { } selling ? selling - cost : null;
+
+    private string MarginText
+    {
+        get
+        {
+            if (Margin is not { } margin || SellingPrice is not { } selling || selling <= 0)
+            {
+                return "—";
+            }
+
+            var percent = margin / selling * 100m;
+            return $"{Peso(margin)} ({percent.ToString("0.0", CultureInfo.InvariantCulture)}%)";
+        }
+    }
+
+    private string CategoryName =>
+        categories.FirstOrDefault(category => category.Id == categoryId)?.Name ?? "—";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        _ = int.TryParse(authState.User.FindFirst("branch_id")?.Value, out branchId);
+        canManageAllBranches = authState.User.HasClaim(PermissionClaims.Type, Permissions.BranchesViewAll);
+        canEditStock = authState.User.HasClaim(PermissionClaims.Type, Permissions.PartsReceiveStock)
+            || authState.User.HasClaim(PermissionClaims.Type, Permissions.PartsAdjustStock);
+
+        var canEditPart = authState.User.HasClaim(
+            PermissionClaims.Type,
+            IsEdit ? Permissions.PartsEdit : Permissions.PartsCreate);
+
+        if (!canEditPart)
+        {
+            Navigation.NavigateTo("/parts");
+            return;
+        }
+
+        try
+        {
+            categories = await PartsCatalog.GetCategoriesAsync();
+            suppliers = await PartsCatalog.GetSuppliersAsync();
+            var branches = await PartsCatalog.GetBranchesAsync();
+
+            if (!IsEdit)
+            {
+                stockRows = branches
+                    .Where(branch => canManageAllBranches || branch.Id == branchId)
+                    .Select(branch => new BranchStockRow
+                    {
+                        BranchId = branch.Id,
+                        BranchCode = branch.BranchCode,
+                        BranchName = branch.Name,
+                        IsCurrentBranch = branch.Id == branchId,
+                        QuantityRaw = "0",
+                        ReorderRaw = "0"
+                    })
+                    .ToList();
+            }
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "Categories, suppliers and branches could not be loaded. Please try again.";
+        }
+
+        if (IsEdit)
+        {
+            await LoadPartAsync();
+            return;
+        }
+
+        await RefreshPreviewAsync();
+    }
+
+    private async Task LoadPartAsync()
+    {
+        errorMessage = null;
+
+        try
+        {
+            var detail = await PartsCatalog.GetDetailAsync(Id!.Value, branchId);
+
+            if (detail is null)
+            {
+                errorMessage = "That part could not be found. It may have been removed.";
+                return;
+            }
+
+            var part = detail.Part;
+
+            partNumberPreview = part.PartNo;
+            categoryId = part.CategoryId;
+            name = part.Name;
+            brand = part.Brand;
+            unit = part.Unit;
+            description = part.Description;
+            costPriceRaw = part.CostPrice.ToString("0.00", CultureInfo.InvariantCulture);
+            sellingPriceRaw = part.SellingPrice.ToString("0.00", CultureInfo.InvariantCulture);
+            supplierId = part.SupplierId?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+            status = part.Status == PartStatus.Inactive
+                ? PartStatus.Inactive
+                : PartStatus.Active;
+
+            stockRows = detail.Stocks
+                .Where(stock => canManageAllBranches || stock.BranchId == branchId)
+                .Select(stock => new BranchStockRow
+                {
+                    BranchId = stock.BranchId,
+                    BranchCode = stock.BranchCode,
+                    BranchName = stock.BranchName,
+                    IsCurrentBranch = stock.IsCurrentBranch,
+                    QuantityRaw = stock.QuantityOnHand.ToString(CultureInfo.InvariantCulture),
+                    ReorderRaw = stock.ReorderLevel.ToString(CultureInfo.InvariantCulture)
+                })
+                .ToList();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The part could not be loaded. Please try again.";
+        }
+    }
+
+    private async Task RefreshPreviewAsync()
+    {
+        if (branchId <= 0)
+        {
+            partNumberPreview = "—";
+            return;
+        }
+
+        try
+        {
+            partNumberPreview = await PartsCatalog.PeekNextPartNumberAsync();
+        }
+        catch
+        {
+            partNumberPreview = "—";
+        }
+    }
+
+    private void Cancel()
+    {
+        successMessage = null;
+        Navigation.NavigateTo("/parts");
+    }
+
+    private async Task SaveAsync()
+    {
+        if (isSaving)
+        {
+            return;
+        }
+
+        errorMessage = null;
+        successMessage = null;
+        errors = Validate();
+
+        if (errors.Count > 0)
+        {
+            return;
+        }
+
+        if (!IsEdit && branchId <= 0)
+        {
+            errorMessage = "Cannot determine your branch. Sign in again and retry.";
+            return;
+        }
+
+        isSaving = true;
+
+        try
+        {
+            TryParseDecimal(costPriceRaw, out var cost);
+            TryParseDecimal(sellingPriceRaw, out var selling);
+            int? selectedSupplierId = int.TryParse(supplierId, out var parsedSupplierId)
+                ? parsedSupplierId
+                : null;
+
+            var part = new Part
+            {
+                CategoryId = categoryId!.Value,
+                Name = name.Trim(),
+                Description = description.Trim(),
+                Brand = brand.Trim(),
+                Unit = unit.Trim(),
+                CostPrice = cost,
+                SellingPrice = selling,
+                SupplierId = selectedSupplierId,
+                Status = status
+            };
+
+            var stocks = stockRows
+                .Select(row => new PartStockInput(
+                    row.BranchId,
+                    row.Quantity,
+                    row.ReorderLevel))
+                .ToList();
+
+            if (IsEdit)
+            {
+                await PartsCatalog.UpdateAsync(
+                    Id!.Value, part, stocks, branchId, canManageAllBranches);
+                Navigation.NavigateTo("/parts");
+                return;
+            }
+
+            var created = await PartsCatalog.CreateAsync(
+                part, stocks, branchId, canManageAllBranches);
+
+            successMessage = $"Part {created.PartNo} ({created.Name}) saved.";
+
+            ResetForm();
+            await RefreshPreviewAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The part could not be saved. Please try again.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private List<string> Validate()
+    {
+        var results = new List<string>();
+
+        if (categoryId is null or <= 0)
+        {
+            results.Add("Select a category.");
+        }
+
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            results.Add("Part name is required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(unit))
+        {
+            results.Add("Select a unit.");
+        }
+
+        if (!TryParseDecimal(costPriceRaw, out var cost) || cost < 0 || cost > 99_999_999.99m)
+        {
+            results.Add("Cost price must be a valid amount.");
+        }
+
+        if (!TryParseDecimal(sellingPriceRaw, out var selling) || selling <= 0 || selling > 99_999_999.99m)
+        {
+            results.Add("Selling price must be greater than 0.");
+        }
+
+        if (selling > 0 && cost > selling)
+        {
+            results.Add("Selling price should not be lower than the cost price.");
+        }
+
+        foreach (var stock in stockRows)
+        {
+            if (!stock.HasValidQuantity)
+            {
+                results.Add($"On hand for {stock.BranchName} must be a whole number between 0 and 99,999.");
+            }
+
+            if (!stock.HasValidReorderLevel)
+            {
+                results.Add($"Reorder level for {stock.BranchName} must be a whole number between 0 and 99,999.");
+            }
+        }
+
+        return results;
+    }
+
+    private static bool TryParseDecimal(string? raw, out decimal value)
+    {
+        var text = raw?.Trim();
+
+        return decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out value)
+            || decimal.TryParse(text, NumberStyles.Number, CultureInfo.CurrentCulture, out value);
+    }
+
+    private static string Peso(decimal value) =>
+        "₱" + value.ToString("N2", CultureInfo.InvariantCulture);
+
+    private void ResetForm()
+    {
+        categoryId = null;
+        supplierId = string.Empty;
+        name = string.Empty;
+        brand = string.Empty;
+        unit = string.Empty;
+        description = string.Empty;
+        costPriceRaw = string.Empty;
+        sellingPriceRaw = string.Empty;
+        status = PartStatus.Active;
+        errors = Array.Empty<string>();
+        errorMessage = null;
+
+        foreach (var stock in stockRows)
+        {
+            stock.QuantityRaw = "0";
+            stock.ReorderRaw = "0";
+        }
+    }
+
+    private sealed class BranchStockRow
+    {
+        public int BranchId { get; set; }
+        public string BranchCode { get; set; } = string.Empty;
+        public string BranchName { get; set; } = string.Empty;
+        public bool IsCurrentBranch { get; set; }
+        public string QuantityRaw { get; set; } = "0";
+        public string ReorderRaw { get; set; } = "0";
+
+        public int Quantity => ParseNonNegative(QuantityRaw);
+
+        public int ReorderLevel => ParseNonNegative(ReorderRaw);
+
+        public bool HasValidQuantity => TryParseNonNegative(QuantityRaw);
+
+        public bool HasValidReorderLevel => TryParseNonNegative(ReorderRaw);
+
+        public string Level =>
+            Quantity == 0
+                ? "outofstock"
+                : Quantity <= ReorderLevel
+                    ? "lowstock"
+                    : "instock";
+
+        public string LevelLabel => Level switch
+        {
+            "outofstock" => "Out of stock",
+            "lowstock" => "Low stock",
+            _ => "In stock"
+        };
+
+        private static int ParseNonNegative(string? raw) =>
+            TryParseNonNegative(raw) ? int.Parse(raw!.Trim(), CultureInfo.InvariantCulture) : 0;
+
+        private static bool TryParseNonNegative(string? raw) =>
+            int.TryParse(raw?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+            && value is >= 0 and <= 99_999;
+    }
+}

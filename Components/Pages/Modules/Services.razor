@@ -1,0 +1,428 @@
+@page "/services/new"
+@page "/services/{Id:int}/edit"
+@attribute [Authorize(Policy = Permissions.ServicesView)]
+@using System.Globalization
+@using AutoServe.Entities.Service
+@using AutoServe.Services.Catalog
+@inject IServiceCatalogService ServiceCatalog
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+
+<div class="sve-service">
+    <nav class="sve-breadcrumb" aria-label="Breadcrumb">
+        <a href="/services">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15"
+                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 12H5M11 18l-6-6 6-6" />
+            </svg>
+            Back to services
+        </a>
+    </nav>
+
+    <h1 class="sve-title">@(IsEdit ? "Edit service" : "Add service")</h1>
+    <p class="sve-subtitle">Services are shared by all branches. Changes apply to new estimates only.</p>
+
+    <div class="sve-layout">
+        <div class="sve-main">
+            <section class="sve-card">
+                <h2 class="sve-card-title">Service details</h2>
+
+                <div class="sve-field">
+                    <label class="sve-label" for="serviceNumber">Service number</label>
+                    <input id="serviceNumber" class="sve-input sve-input-readonly" type="text"
+                           value="@serviceNumberPreview" readonly />
+                    <p class="sve-help">
+                        @(IsEdit ? "This number cannot be changed." : "Assigned automatically when saved.")
+                    </p>
+                </div>
+
+                <div class="sve-field">
+                    <label class="sve-label" for="serviceCategory">
+                        Category <span class="sve-required">*</span>
+                    </label>
+                    <select id="serviceCategory" class="sve-input sve-select" @bind="categoryId">
+                        <option value="">Select a category</option>
+                        @foreach (var category in categories)
+                        {
+                            <option value="@category.Id">@category.Name</option>
+                        }
+                    </select>
+                    <p class="sve-help">
+                        Need a new one? Use Manage categories on the Services page.
+                    </p>
+                </div>
+
+                <div class="sve-field">
+                    <label class="sve-label" for="serviceName">
+                        Service name <span class="sve-required">*</span>
+                    </label>
+                    <input id="serviceName" class="sve-input" type="text" maxlength="150"
+                           placeholder="e.g. Wheel alignment" @bind="name" />
+                </div>
+
+                <div class="sve-field">
+                    <label class="sve-label" for="serviceDescription">
+                        Description <span class="sve-optional">(optional)</span>
+                    </label>
+                    <textarea id="serviceDescription" class="sve-input sve-textarea" maxlength="255"
+                              placeholder="What the job covers and when to recommend it."
+                              @bind="description"></textarea>
+                    <div class="sve-counter">@description.Length / 255</div>
+                </div>
+            </section>
+
+            <section class="sve-card">
+                <h2 class="sve-card-title">Time and pricing</h2>
+
+                <div class="sve-row">
+                    <div class="sve-field">
+                        <label class="sve-label" for="standardHours">
+                            Standard hours <span class="sve-required">*</span>
+                        </label>
+                        <input id="standardHours" class="sve-input" type="text" inputmode="decimal"
+                               maxlength="5" placeholder="e.g. 1.5" @bind="standardHoursRaw" />
+                        <p class="sve-help">Typical time the job takes, from 0.1 to 99.9 hours.</p>
+                    </div>
+
+                    <div class="sve-field">
+                        <label class="sve-label" for="laborRate">
+                            Labor rate per hour <span class="sve-required">*</span>
+                        </label>
+                        <div class="sve-money">
+                            <span class="sve-money-prefix" aria-hidden="true">₱</span>
+                            <input id="laborRate" class="sve-input sve-money-input" type="text"
+                                   inputmode="decimal" maxlength="12" placeholder="e.g. 450.00"
+                                   @bind="laborRateRaw" />
+                        </div>
+                        <p class="sve-help">
+                            Staff can adjust the price on an estimate if the Branch Manager approves.
+                        </p>
+                    </div>
+                </div>
+            </section>
+
+            <section class="sve-card">
+                <h2 class="sve-card-title">Status</h2>
+
+                <div class="sve-status-grid">
+                    <label class="sve-status-option">
+                        <input type="radio" name="serviceStatus" value="active"
+                               checked="@(status == ServiceStatus.Active)"
+                               @onchange="() => status = ServiceStatus.Active" />
+                        <span class="sve-radio" aria-hidden="true"></span>
+                        <span class="sve-status-text">
+                            <span class="sve-status-name">Active</span>
+                            <span class="sve-status-desc">Can be added to estimates.</span>
+                        </span>
+                    </label>
+
+                    <label class="sve-status-option">
+                        <input type="radio" name="serviceStatus" value="inactive"
+                               checked="@(status == ServiceStatus.Inactive)"
+                               @onchange="() => status = ServiceStatus.Inactive" />
+                        <span class="sve-radio" aria-hidden="true"></span>
+                        <span class="sve-status-text">
+                            <span class="sve-status-name">Inactive</span>
+                            <span class="sve-status-desc">Hidden from new estimates. Old records keep it.</span>
+                        </span>
+                    </label>
+                </div>
+            </section>
+
+            @if (errors.Count > 0)
+            {
+                <div class="sve-alert sve-alert-danger" role="alert">
+                    <strong>Please fix the following before saving:</strong>
+                    <ul>
+                        @foreach (var error in errors)
+                        {
+                            <li>@error</li>
+                        }
+                    </ul>
+                </div>
+            }
+            else if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="sve-alert sve-alert-danger" role="alert">@errorMessage</div>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(successMessage))
+            {
+                <div class="sve-alert sve-alert-success" role="status">@successMessage</div>
+            }
+
+            <div class="sve-actions">
+                <button type="button" class="sve-btn sve-btn-secondary" disabled="@isSaving"
+                        @onclick="Cancel">
+                    Cancel
+                </button>
+                <button type="button" class="sve-btn sve-btn-primary" disabled="@isSaving"
+                        @onclick="SaveAsync">
+                    @(isSaving ? "Saving..." : IsEdit ? "Save changes" : "Save service")
+                </button>
+            </div>
+        </div>
+
+        <aside class="sve-side">
+            <section class="sve-card">
+                <h2 class="sve-card-title">Summary</h2>
+
+                <dl class="sve-summary">
+                    <div class="sve-summary-row">
+                        <dt>Service number</dt>
+                        <dd>@serviceNumberPreview</dd>
+                    </div>
+                    <div class="sve-summary-row">
+                        <dt>Category</dt>
+                        <dd>@CategoryName</dd>
+                    </div>
+                    <div class="sve-summary-row">
+                        <dt>Standard hours</dt>
+                        <dd>@(StandardHours is { } hours ? hours.ToString("0.0", CultureInfo.InvariantCulture) : "—")</dd>
+                    </div>
+                    <div class="sve-summary-row">
+                        <dt>Labor rate</dt>
+                        <dd>@(LaborRate is { } rate ? Peso(rate) : "—")</dd>
+                    </div>
+                </dl>
+
+                <div class="sve-summary-total">
+                    <div class="sve-summary-row">
+                        <dt>Standard labor charge</dt>
+                        <dd>@(StandardLabor is { } total ? Peso(total) : "—")</dd>
+                    </div>
+                </div>
+
+                <p class="sve-help sve-summary-note">
+                    Standard hours multiplied by the labor rate. Used as the starting labor line on
+                    an estimate.
+                </p>
+            </section>
+        </aside>
+    </div>
+</div>
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private IReadOnlyList<ServiceCategory> categories = Array.Empty<ServiceCategory>();
+    private int? categoryId;
+    private string name = string.Empty;
+    private string description = string.Empty;
+    private string standardHoursRaw = string.Empty;
+    private string laborRateRaw = string.Empty;
+    private ServiceStatus status = ServiceStatus.Active;
+
+    private int branchId;
+    private string serviceNumberPreview = "—";
+    private bool isSaving;
+    private string? errorMessage;
+    private IReadOnlyList<string> errors = Array.Empty<string>();
+    private string? successMessage;
+
+    private bool IsEdit => Id is > 0;
+
+    private decimal? StandardHours => TryParseDecimal(standardHoursRaw, out var value) ? value : null;
+
+    private decimal? LaborRate => TryParseDecimal(laborRateRaw, out var value) ? value : null;
+
+    private decimal? StandardLabor =>
+        StandardHours is { } hours && LaborRate is { } rate ? hours * rate : null;
+
+    private string CategoryName =>
+        categories.FirstOrDefault(category => category.Id == categoryId)?.Name ?? "—";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        _ = int.TryParse(authState.User.FindFirst("branch_id")?.Value, out branchId);
+
+        try
+        {
+            categories = await ServiceCatalog.GetCategoriesAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "Categories could not be loaded. Please try again.";
+        }
+
+        if (IsEdit)
+        {
+            await LoadServiceAsync();
+            return;
+        }
+
+        await RefreshPreviewAsync();
+    }
+
+    private async Task LoadServiceAsync()
+    {
+        errorMessage = null;
+
+        try
+        {
+            var service = await ServiceCatalog.GetAsync(Id!.Value);
+
+            if (service is null)
+            {
+                errorMessage = "That service could not be found. It may have been removed.";
+                return;
+            }
+
+            serviceNumberPreview = service.ServiceCode;
+            categoryId = service.CategoryId;
+            name = service.Name;
+            description = service.Description;
+            standardHoursRaw = service.StandardHours.ToString("0.0", CultureInfo.InvariantCulture);
+            laborRateRaw = service.LaborRate.ToString("0.00", CultureInfo.InvariantCulture);
+            status = service.Status == ServiceStatus.Inactive
+                ? ServiceStatus.Inactive
+                : ServiceStatus.Active;
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The service could not be loaded. Please try again.";
+        }
+    }
+
+    private async Task RefreshPreviewAsync()
+    {
+        if (branchId <= 0)
+        {
+            serviceNumberPreview = "—";
+            return;
+        }
+
+        try
+        {
+            serviceNumberPreview = await ServiceCatalog.PeekNextServiceCodeAsync();
+        }
+        catch
+        {
+            serviceNumberPreview = "—";
+        }
+    }
+
+    private void Cancel()
+    {
+        successMessage = null;
+        Navigation.NavigateTo("/services");
+    }
+
+    private async Task SaveAsync()
+    {
+        if (isSaving)
+        {
+            return;
+        }
+
+        errorMessage = null;
+        successMessage = null;
+        errors = Validate();
+
+        if (errors.Count > 0)
+        {
+            return;
+        }
+
+        if (!IsEdit && branchId <= 0)
+        {
+            errorMessage = "Cannot determine your branch. Sign in again and retry.";
+            return;
+        }
+
+        isSaving = true;
+
+        try
+        {
+            TryParseDecimal(standardHoursRaw, out var hours);
+            TryParseDecimal(laborRateRaw, out var rate);
+
+            var service = new Service
+            {
+                CategoryId = categoryId!.Value,
+                Name = name.Trim(),
+                Description = description.Trim(),
+                StandardHours = hours,
+                LaborRate = rate,
+                Status = status
+            };
+
+            if (IsEdit)
+            {
+                await ServiceCatalog.UpdateAsync(Id!.Value, service);
+                Navigation.NavigateTo("/services");
+                return;
+            }
+
+            var created = await ServiceCatalog.CreateAsync(service, branchId);
+
+            successMessage = $"Service {created.ServiceCode} ({created.Name}) saved.";
+
+            ResetForm();
+            await RefreshPreviewAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The service could not be saved. Please try again.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private List<string> Validate()
+    {
+        var results = new List<string>();
+
+        if (categoryId is null or <= 0)
+        {
+            results.Add("Select a category.");
+        }
+
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            results.Add("Service name is required.");
+        }
+
+        if (!TryParseDecimal(standardHoursRaw, out var hours) || hours < 0.01m || hours > 99.99m)
+        {
+            results.Add("Standard hours must be a number between 0.01 and 99.99.");
+        }
+
+        if (!TryParseDecimal(laborRateRaw, out var rate) || rate <= 0 || rate > 99_999_999.99m)
+        {
+            results.Add("Labor rate per hour must be greater than 0.");
+        }
+
+        return results;
+    }
+
+    private static bool TryParseDecimal(string? raw, out decimal value)
+    {
+        var text = raw?.Trim();
+
+        return decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out value)
+            || decimal.TryParse(text, NumberStyles.Number, CultureInfo.CurrentCulture, out value);
+    }
+
+    private static string Peso(decimal value) =>
+        "₱" + value.ToString("N2", CultureInfo.InvariantCulture);
+
+    private void ResetForm()
+    {
+        categoryId = null;
+        name = string.Empty;
+        description = string.Empty;
+        standardHoursRaw = string.Empty;
+        laborRateRaw = string.Empty;
+        status = ServiceStatus.Active;
+        errors = Array.Empty<string>();
+        errorMessage = null;
+    }
+}

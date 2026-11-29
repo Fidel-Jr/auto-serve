@@ -1,0 +1,11 @@
+@page "/admin/roles"
+@attribute [Authorize(Policy = Permissions.RolesView)]
+
+<ModulePlaceholder Title="Roles"
+                   Description="Roles and permission assignments.">
+    <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-primary">Create role</button>
+        <button type="button" class="btn btn-outline-secondary">Edit role</button>
+        <button type="button" class="btn btn-outline-secondary">Assign permissions</button>
+    </div>
+</ModulePlaceholder>

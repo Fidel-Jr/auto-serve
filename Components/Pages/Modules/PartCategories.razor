@@ -1,0 +1,206 @@
+@page "/part-categories/new"
+@page "/part-categories/{Id:int}/edit"
+@attribute [Authorize(Policy = Permissions.PartCategoriesView)]
+@using AutoServe.Services.Parts
+@inject IPartsCatalogService PartsCatalog
+@inject NavigationManager Navigation
+
+<div class="pce-page">
+    <nav class="pce-breadcrumb" aria-label="Breadcrumb">
+        <a href="/part-categories">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15"
+                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 12H5M11 18l-6-6 6-6" />
+            </svg>
+            Back to part categories
+        </a>
+    </nav>
+
+    <h1 class="pce-title">@(IsEdit ? "Edit category" : "Add category")</h1>
+    <p class="pce-subtitle">
+        @(IsEdit
+            ? "Update the category name or description."
+            : "Create a category record used to group parts in the catalog.")
+    </p>
+
+    <div class="pce-layout">
+        <div class="pce-main">
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="pce-alert pce-alert-danger" role="alert">@errorMessage</div>
+            }
+
+            <section class="pce-card">
+                <h2 class="pce-card-title">Category details</h2>
+
+                @if (isLoading)
+                {
+                    <p class="pce-loading" role="status">Loading category...</p>
+                }
+                else
+                {
+                    <div class="pce-field">
+                        <label class="pce-label" for="categoryName">
+                            Name <span class="pce-required">*</span>
+                        </label>
+                        <input id="categoryName" class="pce-input" type="text" maxlength="100"
+                               placeholder="e.g. Brakes" @bind="name" @bind:event="oninput" />
+                        <p class="pce-help">@name.Length / 100 characters</p>
+                    </div>
+
+                    <div class="pce-field">
+                        <label class="pce-label" for="categoryDescription">Description</label>
+                        <textarea id="categoryDescription" class="pce-input pce-textarea" rows="5"
+                                  maxlength="255" placeholder="Optional notes about this category"
+                                  @bind="description" @bind:event="oninput"></textarea>
+                        <p class="pce-help">Optional · @description.Length / 255 characters</p>
+                    </div>
+                }
+            </section>
+
+            @if (!isLoading)
+            {
+                <div class="pce-actions">
+                    <button type="button" class="pce-btn pce-btn-secondary" disabled="@isSaving"
+                            @onclick="Cancel">
+                        Cancel
+                    </button>
+                    <button type="button" class="pce-btn pce-btn-primary" disabled="@isSaving"
+                            @onclick="SaveAsync">
+                        @(isSaving ? "Saving..." : IsEdit ? "Save changes" : "Add category")
+                    </button>
+                </div>
+            }
+        </div>
+
+        <aside class="pce-side">
+            <section class="pce-card">
+                <h2 class="pce-card-title">Summary</h2>
+
+                <dl class="pce-summary">
+                    <div class="pce-summary-row">
+                        <dt>Name</dt>
+                        <dd>@(string.IsNullOrWhiteSpace(name) ? "Untitled category" : name.Trim())</dd>
+                    </div>
+                    <div class="pce-summary-row">
+                        <dt>Description</dt>
+                        <dd>@(string.IsNullOrWhiteSpace(description) ? "No description yet" : description.Trim())</dd>
+                    </div>
+                </dl>
+
+                <p class="pce-help pce-summary-note">
+                    Categories group parts in the Parts catalog, filters and reports.
+                </p>
+            </section>
+        </aside>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int? Id { get; set; }
+
+    private string name = string.Empty;
+    private string description = string.Empty;
+    private bool isLoading;
+    private bool isSaving;
+    private string? errorMessage;
+
+    private bool IsEdit => Id.HasValue;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!IsEdit)
+        {
+            return;
+        }
+
+        isLoading = true;
+
+        try
+        {
+            var category = await PartsCatalog.GetCategoryAsync(Id!.Value);
+
+            if (category is null)
+            {
+                errorMessage = "That part category could not be found. It may have been removed.";
+                return;
+            }
+
+            name = category.Name;
+            description = category.Description ?? string.Empty;
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The part category could not be loaded. Please try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void Cancel()
+    {
+        Navigation.NavigateTo("/part-categories");
+    }
+
+    private async Task SaveAsync()
+    {
+        errorMessage = null;
+
+        var trimmedName = name.Trim();
+        var trimmedDescription = description.Trim();
+
+        if (trimmedName.Length == 0)
+        {
+            errorMessage = "Enter a category name.";
+            return;
+        }
+
+        if (trimmedName.Length > 100)
+        {
+            errorMessage = "Category names cannot be longer than 100 characters.";
+            return;
+        }
+
+        if (trimmedDescription.Length > 255)
+        {
+            errorMessage = "Category descriptions cannot be longer than 255 characters.";
+            return;
+        }
+
+        isSaving = true;
+
+        try
+        {
+            if (IsEdit)
+            {
+                await PartsCatalog.UpdateCategoryAsync(Id!.Value, trimmedName, trimmedDescription);
+            }
+            else
+            {
+                await PartsCatalog.CreateCategoryAsync(trimmedName, trimmedDescription);
+            }
+
+            Navigation.NavigateTo("/part-categories");
+        }
+        catch (InvalidOperationException exception)
+        {
+            errorMessage = exception.Message;
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = IsEdit
+                ? "The part category could not be saved. Please try again."
+                : "The part category could not be added. Please try again.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+}

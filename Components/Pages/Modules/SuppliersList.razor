@@ -1,0 +1,271 @@
+@page "/suppliers"
+@attribute [Authorize(Policy = Permissions.SuppliersView)]
+@using AutoServe.Entities.Part
+@using AutoServe.Services.Parts
+@inject ISupplierService SupplierService
+
+<div class="sp-suppliers">
+    <header class="sp-header">
+        <div>
+            <h1 class="sp-title">Suppliers</h1>
+            <p class="sp-subtitle">
+                Shared by all branches. Used for the preferred supplier of a part and for purchase orders.
+            </p>
+        </div>
+
+        <a class="sp-btn sp-btn-primary" href="/suppliers/new">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+            </svg>
+            Add supplier
+        </a>
+    </header>
+
+    <div class="sp-stats">
+        <section class="sp-stat">
+            <span class="sp-stat-label">Suppliers</span>
+            <strong class="sp-stat-value">@stats.Total</strong>
+        </section>
+        <section class="sp-stat">
+            <span class="sp-stat-label">Active</span>
+            <strong class="sp-stat-value">@stats.Active</strong>
+        </section>
+        <section class="sp-stat">
+            <span class="sp-stat-label">Inactive</span>
+            <strong class="sp-stat-value">@stats.Inactive</strong>
+        </section>
+    </div>
+
+    <section class="sp-card">
+        <div class="sp-filters">
+            <div class="sp-filter sp-filter-search">
+                <label class="sp-label" for="supplierSearch">Search</label>
+                <div class="sp-search">
+                    <svg class="sp-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5" />
+                        <path d="M15.8 15.8 21 21" />
+                    </svg>
+                    <input id="supplierSearch" class="sp-input sp-search-input" type="search"
+                           placeholder="Supplier, contact person or number"
+                           @bind="search" @bind:event="oninput" @bind:after="ResetAndLoadAsync" />
+                </div>
+            </div>
+
+            <div class="sp-filter">
+                <label class="sp-label" for="supplierStatus">Status</label>
+                <select id="supplierStatus" class="sp-input sp-select"
+                        @bind="statusFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="">All</option>
+                    <option value="@SupplierStatus.Active">Active</option>
+                    <option value="@SupplierStatus.Inactive">Inactive</option>
+                    <option value="@SupplierStatus.Suspended">Suspended</option>
+                </select>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="sp-error" role="alert">@errorMessage</div>
+        }
+
+        <div class="sp-table-scroll">
+            <table class="sp-table">
+                <thead>
+                    <tr>
+                        <th>Supplier</th>
+                        <th>Contact person</th>
+                        <th>Contact number</th>
+                        <th>Email</th>
+                        <th class="sp-num-col">Parts supplied</th>
+                        <th>Status</th>
+                        <th class="sp-actions-col"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (isLoading)
+                    {
+                        <tr>
+                            <td colspan="7" class="sp-empty" role="status">
+                                <span class="sp-loading">
+                                    <span class="sp-spinner" aria-hidden="true"></span>
+                                    <span>Loading suppliers...</span>
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                    else if (result is null || result.Items.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="7" class="sp-empty">
+                                @(string.IsNullOrWhiteSpace(search) && string.IsNullOrEmpty(statusFilter)
+                                    ? "No suppliers yet. Use Add supplier to create the first one."
+                                    : "No suppliers match your filters.")
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var row in result.Items)
+                        {
+                            var supplier = row.Supplier;
+
+                            <tr>
+                                <td class="sp-supplier">
+                                    <a class="sp-name" href="@($"/suppliers/{supplier.Id}/edit")">
+                                        @supplier.Name
+                                    </a>
+                                    <span class="sp-address">
+                                        @(string.IsNullOrWhiteSpace(supplier.Address) ? "No address" : supplier.Address)
+                                    </span>
+                                </td>
+                                <td>
+                                    @(string.IsNullOrWhiteSpace(supplier.ContactPerson) ? "—" : supplier.ContactPerson)
+                                </td>
+                                <td>@supplier.ContactNumber</td>
+                                <td class="sp-email">
+                                    @(string.IsNullOrWhiteSpace(supplier.Email) ? "—" : supplier.Email)
+                                </td>
+                                <td class="sp-num">@row.PartsSupplied</td>
+                                <td>
+                                    <span class="sp-status sp-status-@supplier.Status.ToString().ToLowerInvariant()">
+                                        @supplier.Status
+                                    </span>
+                                </td>
+                                <td class="sp-row-actions">
+                                    <a class="sp-btn sp-btn-secondary sp-btn-sm"
+                                       href="@($"/suppliers/{supplier.Id}/edit")">Edit</a>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="sp-footer">
+            <span class="sp-showing">
+                Showing @StartItem to @EndItem of @(result?.TotalCount ?? 0) suppliers
+            </span>
+
+            <div class="sp-pager">
+                <button type="button" class="sp-btn sp-btn-secondary sp-btn-sm"
+                        disabled="@(result is null || page <= 1 || isLoading)"
+                        @onclick="() => ChangePageAsync(-1)">
+                    Previous
+                </button>
+                <button type="button" class="sp-btn sp-btn-secondary sp-btn-sm"
+                        disabled="@(result is null || page >= TotalPages || isLoading)"
+                        @onclick="() => ChangePageAsync(1)">
+                    Next
+                </button>
+            </div>
+        </div>
+    </section>
+</div>
+
+@code {
+    private const int PageSize = 8;
+
+    private SupplierStats stats = new(0, 0, 0);
+    private SupplierPage? result;
+    private string search = string.Empty;
+    private string statusFilter = string.Empty;
+    private int page = 1;
+    private bool isLoading = true;
+    private string? errorMessage;
+    private int loadVersion;
+
+    private int StartItem => result is null || result.TotalCount == 0
+        ? 0
+        : ((page - 1) * PageSize) + 1;
+
+    private int EndItem => result is null
+        ? 0
+        : Math.Min(page * PageSize, result.TotalCount);
+
+    private int TotalPages => result is null || result.TotalCount == 0
+        ? 1
+        : (int)Math.Ceiling(result.TotalCount / (double)PageSize);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            stats = await SupplierService.GetStatsAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task ResetAndLoadAsync()
+    {
+        page = 1;
+        await LoadAsync();
+    }
+
+    private async Task ChangePageAsync(int delta)
+    {
+        var target = page + delta;
+
+        if (target < 1 || target > TotalPages)
+        {
+            return;
+        }
+
+        page = target;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var version = ++loadVersion;
+
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var filter = new SupplierListFilter(
+                search,
+                Enum.TryParse<SupplierStatus>(statusFilter, ignoreCase: true, out var status)
+                    ? status
+                    : null,
+                page,
+                PageSize);
+
+            var loaded = await SupplierService.GetPageAsync(filter);
+
+            if (version != loadVersion)
+            {
+                return;
+            }
+
+            result = loaded;
+        }
+        catch (Exception exception)
+        {
+            if (version != loadVersion)
+            {
+                return;
+            }
+
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "Suppliers could not be loaded. Please try again.";
+        }
+        finally
+        {
+            if (version == loadVersion)
+            {
+                isLoading = false;
+            }
+        }
+    }
+}

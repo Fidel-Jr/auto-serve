@@ -1,0 +1,45 @@
+﻿@page "/database-test"
+@* @attribute [Authorize] *@
+@using AutoServe.Data
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbFactory
+
+<h3>Database Connection Test</h3>
+
+<button @onclick="CheckConnection" disabled="@isChecking">
+    @(isChecking ? "Checking..." : "Test Connection")
+</button>
+
+<p>@status</p>
+
+@code {
+    private string status = "Click the button to test.";
+    private bool isChecking;
+
+    private async Task CheckConnection()
+    {
+        isChecking = true;
+        status = "Connecting...";
+
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+
+            bool connected = await db.Database.CanConnectAsync();
+
+            status = connected
+                ? "Connected to SQL Server successfully."
+                : "Cannot connect to the database.";
+        }
+        catch (Exception ex)
+        {
+            // Log details locally during development.
+            System.Diagnostics.Debug.WriteLine(ex);
+            status = "An error occurred. Check the debug output.";
+        }
+        finally
+        {
+            isChecking = false;
+        }
+    }
+}

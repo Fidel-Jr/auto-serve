@@ -1,0 +1,36 @@
+﻿@page "/"
+@attribute [Authorize]
+
+<AuthorizeView>
+    <Authorized>
+        <h1 class="mb-1">
+            Welcome, @context.User.FindFirst(ClaimTypes.GivenName)?.Value
+        </h1>
+        <p class="text-muted">
+            Signed in as @context.User.Identity?.Name
+            (@context.User.FindFirst(ClaimTypes.Role)?.Value)
+        </p>
+
+        <h2 class="h4 mt-4 mb-3">Your modules</h2>
+
+        <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
+            @foreach (var item in NavigationCatalog.Items
+                .Where(item => context.User.HasClaim(PermissionClaims.Type, item.RequiredPermission)))
+            {
+                <div class="col">
+                    <div class="card h-100 shadow-sm">
+                        <div class="card-body">
+                            <h3 class="h5 card-title">@item.Label</h3>
+                            <p class="card-text text-muted">@item.Description</p>
+                        </div>
+                        <div class="card-footer bg-transparent border-0 pt-0">
+                            <a class="btn btn-sm btn-outline-primary" href="@item.Href">
+                                Open @item.Label
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    </Authorized>
+</AuthorizeView>

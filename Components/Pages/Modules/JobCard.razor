@@ -1,0 +1,381 @@
+@page "/repair-orders/{Id:int}/job-card"
+@page "/check-in/job-card/{Id:int}"
+@attribute [Authorize(Policy = Permissions.RepairOrdersView)]
+@using System.Globalization
+@using AutoServe.Services.RepairOrders
+@inject IRepairOrderService RepairOrderService
+@inject IJobCardPdfService JobCardPdfService
+@inject IJSRuntime JS
+
+<div class="jc-page">
+    <header class="jc-page-header jc-no-print">
+        <nav class="jc-breadcrumb" aria-label="Breadcrumb">
+            <a href="/check-in">Check-in</a>
+            <span class="jc-crumb-sep">/</span>
+            <span class="jc-crumb-current">Print job card</span>
+        </nav>
+        <h1 class="jc-page-title">Check-in</h1>
+        <p class="jc-page-subtitle">
+            The repair order is ready. Print the job card and hand it to the technician.
+        </p>
+    </header>
+
+    <ol class="jc-steps jc-no-print" aria-label="Check-in steps">
+        <li class="jc-step is-done">
+            <span class="jc-step-number">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15"
+                     fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"
+                     stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 12.5l4.2 4.2L19 7" />
+                </svg>
+            </span>
+            <span class="jc-step-label">Find customer and vehicle</span>
+        </li>
+        <li class="jc-step is-done">
+            <span class="jc-step-number">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15"
+                     fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"
+                     stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 12.5l4.2 4.2L19 7" />
+                </svg>
+            </span>
+            <span class="jc-step-label">Complaint and mileage</span>
+        </li>
+        <li class="jc-step is-current">
+            <span class="jc-step-number">3</span>
+            <span class="jc-step-label">Print job card</span>
+        </li>
+    </ol>
+
+    @if (isLoading)
+    {
+        <section class="jc-card jc-state" role="status">
+            <span class="jc-spinner jc-spinner-dark" aria-hidden="true"></span>
+            <span>Loading job card...</span>
+        </section>
+    }
+    else if (jobCard is null)
+    {
+        <section class="jc-card jc-state">
+            <h2 class="jc-state-title">Job card not found</h2>
+            <p>@(errorMessage ?? "This repair order may have been removed.")</p>
+            <a class="jc-btn jc-btn-outline" href="/check-in">Back to check-in</a>
+        </section>
+    }
+    else
+    {
+        <section class="jc-success jc-no-print">
+            <span class="jc-success-icon" aria-hidden="true">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20"
+                     fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"
+                     stroke-linejoin="round">
+                    <path d="M5 12.5l4.2 4.2L19 7" />
+                </svg>
+            </span>
+            <div class="jc-success-body">
+                <h2 class="jc-success-title">Repair order @jobCard.RepairOrder.RoNumber created</h2>
+                <p class="jc-success-line">
+                    @jobCard.CustomerName · @jobCard.PlateNumber @jobCard.VehicleDescription ·
+                    assigned to @jobCard.TechnicianName
+                </p>
+            </div>
+            <span class="jc-status-chip">@jobCard.StatusText</span>
+        </section>
+
+        <div class="jc-layout">
+            <article class="jc-sheet" id="job-card-sheet">
+                <header class="jc-sheet-header">
+                    <div class="jc-brand">
+                        <span class="jc-brand-name"><span class="jc-brand-auto">Auto</span><span class="jc-brand-serve">Serve</span></span>
+                        <span class="jc-brand-sub">JOB CARD · @jobCard.BranchName.ToUpperInvariant()</span>
+                    </div>
+                    <div class="jc-ro-block">
+                        <span class="jc-ro-label">RO number</span>
+                        <strong class="jc-ro-number">@jobCard.RepairOrder.RoNumber</strong>
+                        <span class="jc-ro-date">
+                            @jobCard.RepairOrder.CreatedAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt")
+                        </span>
+                    </div>
+                </header>
+
+                <section class="jc-section">
+                    <h2 class="jc-section-title">Check-in details</h2>
+                    <div class="jc-grid jc-grid-three">
+                        <div class="jc-detail">
+                            <span class="jc-detail-label">Customer</span>
+                            <span class="jc-detail-value">@jobCard.CustomerName</span>
+                            <span class="jc-detail-meta">
+                                @jobCard.CustomerNo · @ValueOrDash(jobCard.CustomerContact)
+                            </span>
+                        </div>
+                        <div class="jc-detail">
+                            <span class="jc-detail-label">Vehicle</span>
+                            <span class="jc-detail-value">@jobCard.PlateNumber</span>
+                            <span class="jc-detail-meta">@VehicleSummary(jobCard)</span>
+                        </div>
+                        <div class="jc-detail">
+                            <span class="jc-detail-label">Mileage in</span>
+                            <span class="jc-detail-value">
+                                @jobCard.RepairOrder.MileageIn.ToString("N0", CultureInfo.InvariantCulture) km
+                            </span>
+                        </div>
+                    </div>
+                    <div class="jc-grid">
+                        <div class="jc-detail">
+                            <span class="jc-detail-label">Vehicle number</span>
+                            <span class="jc-detail-value">@jobCard.VehicleNo</span>
+                        </div>
+                        <div class="jc-detail">
+                            <span class="jc-detail-label">Color</span>
+                            <span class="jc-detail-value">@ValueOrDash(jobCard.VehicleColor)</span>
+                        </div>
+                        <div class="jc-detail">
+                            <span class="jc-detail-label">Chassis number</span>
+                            <span class="jc-detail-value">@ValueOrDash(jobCard.ChassisNumber)</span>
+                        </div>
+                        <div class="jc-detail">
+                            <span class="jc-detail-label">Created by</span>
+                            <span class="jc-detail-value">@jobCard.CreatedByName</span>
+                        </div>
+                    </div>
+                    <div class="jc-extra-fields">
+                        <div class="jc-extra-field">
+                            <span class="jc-detail-label">Technician</span>
+                            <span class="jc-detail-value">
+                                @jobCard.TechnicianName (@jobCard.TechnicianNo)
+                            </span>
+                        </div>
+                        <div class="jc-extra-field">
+                            <span class="jc-detail-label">Requested service</span>
+                            <span class="jc-detail-value">
+                                @ValueOrDash(jobCard.RepairOrder.RequestedService)
+                            </span>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="jc-section">
+                    <h2 class="jc-section-title">Customer complaint</h2>
+                    <p class="jc-complaint">@jobCard.RepairOrder.Complaint</p>
+                </section>
+
+                <section class="jc-section jc-write-section">
+                    <h2 class="jc-section-title">Diagnosis / findings</h2>
+                    <div class="jc-lines jc-lines-four">
+                        <span></span><span></span><span></span><span></span>
+                    </div>
+                </section>
+
+                <section class="jc-section jc-write-section">
+                    <h2 class="jc-section-title">Services to perform</h2>
+                    <div class="jc-lines jc-lines-four">
+                        <span></span><span></span><span></span><span></span>
+                    </div>
+                </section>
+
+                <section class="jc-section jc-write-section">
+                    <h2 class="jc-section-title">Parts needed (name and quantity)</h2>
+                    <div class="jc-lines jc-lines-four">
+                        <span></span><span></span><span></span><span></span>
+                    </div>
+                </section>
+
+                <footer class="jc-signatures">
+                    <div class="jc-signature">
+                        <span class="jc-signature-line"></span>
+                        <span class="jc-signature-label">Hours spent</span>
+                    </div>
+                    <div class="jc-signature">
+                        <span class="jc-signature-line"></span>
+                        <span class="jc-signature-label">Date and time of inspection</span>
+                    </div>
+                    <div class="jc-signature">
+                        <span class="jc-signature-line"></span>
+                        <span class="jc-signature-label">Technician signature</span>
+                    </div>
+                </footer>
+            </article>
+
+            <aside class="jc-next jc-no-print">
+                <section class="jc-panel">
+                    <h2 class="jc-panel-title">What next</h2>
+
+                    <button type="button" class="jc-btn jc-btn-primary jc-btn-block" @onclick="PrintAsync">
+                        @(hasPrinted ? "Print again" : "Print job card")
+                    </button>
+
+                    @if (printMessage is not null)
+                    {
+                        <div class="jc-print-message" role="status">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16"
+                                 fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"
+                                 stroke-linejoin="round" aria-hidden="true">
+                                <path d="M5 12.5l4.2 4.2L19 7" />
+                            </svg>
+                            <span>@printMessage</span>
+                        </div>
+                    }
+
+                    <button type="button" class="jc-btn jc-btn-outline jc-btn-block"
+                            disabled="@isDownloading" @onclick="DownloadPdfAsync">
+                        @if (isDownloading)
+                        {
+                            <span class="jc-spinner jc-spinner-dark jc-spinner-small" aria-hidden="true"></span>
+                            <span>Preparing PDF...</span>
+                        }
+                        else
+                        {
+                            <span>Download PDF</span>
+                        }
+                    </button>
+
+                    <a class="jc-btn jc-btn-outline jc-btn-block" href="/repair-orders">Open repair order</a>
+                    <a class="jc-btn jc-btn-outline jc-btn-block" href="/check-in">Start another check-in</a>
+
+                    @if (!string.IsNullOrWhiteSpace(errorMessage))
+                    {
+                        <div class="jc-error" role="alert">@errorMessage</div>
+                    }
+
+                    <div class="jc-next-divider"></div>
+
+                    <h3 class="jc-panel-subtitle">After printing</h3>
+                    <ol class="jc-instructions">
+                        <li>Give the job card to @jobCard.TechnicianName for the inspection.</li>
+                        <li>
+                            When the card comes back, encode the findings, services, parts and hours in the
+                            repair order.
+                        </li>
+                        <li>Price and send the estimate to the customer.</li>
+                    </ol>
+                </section>
+            </aside>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    [SupplyParameterFromQuery(Name = "print")]
+    public bool? Print { get; set; }
+
+    private RepairOrderJobCard? jobCard;
+    private bool isLoading = true;
+    private bool isDownloading;
+    private bool hasPrinted;
+    private string? printMessage;
+    private string? errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            jobCard = await RepairOrderService.GetJobCardAsync(Id);
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The job card could not be loaded. Please try again.";
+            jobCard = null;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || hasPrinted || Print != true || jobCard is null)
+        {
+            return;
+        }
+
+        await PrintAsync();
+    }
+
+    private async Task PrintAsync()
+    {
+        if (jobCard is null)
+        {
+            return;
+        }
+
+        await JS.InvokeVoidAsync("autoServePrint");
+        hasPrinted = true;
+        printMessage = "Job card sent to the printer.";
+        StateHasChanged();
+    }
+
+    private async Task DownloadPdfAsync()
+    {
+        if (jobCard is null || isDownloading)
+        {
+            return;
+        }
+
+        isDownloading = true;
+        errorMessage = null;
+
+        try
+        {
+            var bytes = JobCardPdfService.Generate(jobCard);
+            var base64 = Convert.ToBase64String(bytes);
+            var fileName = $"{SanitizeFileName(jobCard.RepairOrder.RoNumber)}-job-card.pdf";
+
+            await JS.InvokeVoidAsync(
+                "autoServeDownloadFile",
+                fileName,
+                "application/pdf",
+                base64);
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The PDF could not be generated. Please try again.";
+        }
+        finally
+        {
+            isDownloading = false;
+        }
+    }
+
+    private static string VehicleSummary(RepairOrderJobCard card)
+    {
+        var parts = new List<string>();
+
+        if (!string.IsNullOrWhiteSpace(card.VehicleDescription))
+        {
+            parts.Add(card.VehicleDescription);
+        }
+
+        if (card.ModelYear > 0)
+        {
+            parts.Add(card.ModelYear.ToString(CultureInfo.InvariantCulture));
+        }
+
+        if (!string.IsNullOrWhiteSpace(card.VehicleColor))
+        {
+            parts.Add(card.VehicleColor);
+        }
+
+        return parts.Count == 0 ? "—" : string.Join(", ", parts);
+    }
+
+    private static string ValueOrDash(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "—" : value;
+
+    private static string SanitizeFileName(string value)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new string(value.Select(character =>
+            invalid.Contains(character) ? '-' : character).ToArray());
+
+        return string.IsNullOrWhiteSpace(cleaned) ? "repair-order" : cleaned;
+    }
+}

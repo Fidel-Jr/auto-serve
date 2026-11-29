@@ -1,0 +1,244 @@
+.pce-page {
+    max-width: 1420px;
+}
+
+.pce-breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.85rem;
+}
+
+.pce-breadcrumb a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--as-orange, #d9550f);
+    text-decoration: none;
+    font-weight: 500;
+}
+
+.pce-breadcrumb a:hover {
+    text-decoration: underline;
+}
+
+.pce-title {
+    margin: 0.55rem 0 0.35rem;
+    font-size: clamp(1.6rem, 2vw, 2rem);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--as-navy, #0d2b45);
+}
+
+.pce-subtitle {
+    margin: 0 0 1.5rem;
+    font-size: 0.95rem;
+    color: #5b6b7c;
+}
+
+.pce-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 350px;
+    gap: 1.5rem;
+    align-items: start;
+}
+
+.pce-main,
+.pce-side {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    min-width: 0;
+}
+
+.pce-card {
+    padding: 1.5rem;
+    border: 1px solid var(--as-border, #e3e8ef);
+    border-radius: 12px;
+    background-color: #fff;
+    box-shadow: 0 1px 2px rgba(16, 42, 67, 0.04);
+}
+
+.pce-card-title {
+    margin: 0 0 1.1rem;
+    font-size: 1.15rem;
+    font-weight: 600;
+    color: var(--as-navy, #0d2b45);
+}
+
+.pce-field {
+    margin-bottom: 1rem;
+}
+
+.pce-field:last-child {
+    margin-bottom: 0;
+}
+
+.pce-label {
+    display: block;
+    margin-bottom: 0.4rem;
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: #1f3b57;
+}
+
+.pce-required {
+    color: var(--as-orange, #d9550f);
+}
+
+.pce-input {
+    display: block;
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0.55rem 0.8rem;
+    border: 1px solid #d5dbe3;
+    border-radius: 8px;
+    background-color: #fff;
+    font-family: inherit;
+    font-size: 0.9rem;
+    color: #243b53;
+}
+
+.pce-input::placeholder {
+    color: #9aa5b1;
+}
+
+.pce-input:focus {
+    outline: none;
+    border-color: var(--as-orange, #d9550f);
+    box-shadow: 0 0 0 0.2rem rgba(217, 85, 15, 0.15);
+}
+
+.pce-textarea {
+    min-height: 7rem;
+    resize: vertical;
+    line-height: 1.5;
+}
+
+.pce-help {
+    margin: 0.45rem 0 0;
+    font-size: 0.78rem;
+    color: #7c8a99;
+}
+
+.pce-loading {
+    margin: 0;
+    font-size: 0.9rem;
+    color: #7c8a99;
+}
+
+.pce-alert {
+    padding: 0.85rem 1rem;
+    border-radius: 8px;
+    font-size: 0.88rem;
+}
+
+.pce-alert-danger {
+    border: 1px solid #f0c5c0;
+    background-color: #fdf3f2;
+    color: #a23a2f;
+}
+
+.pce-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+.pce-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-height: 2.75rem;
+    padding: 0 1.2rem;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 0.92rem;
+    font-weight: 600;
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.pce-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.pce-btn-primary {
+    border-color: var(--as-orange, #d9550f);
+    background-color: var(--as-orange, #d9550f);
+    color: #fff;
+}
+
+.pce-btn-primary:hover:not(:disabled) {
+    background-color: #bf4a0d;
+    border-color: #bf4a0d;
+    color: #fff;
+}
+
+.pce-btn-secondary {
+    border-color: #d5dbe3;
+    background-color: #fff;
+    color: #243b53;
+}
+
+.pce-btn-secondary:hover:not(:disabled) {
+    border-color: #b8c4d1;
+    background-color: #f7f9fc;
+    color: #243b53;
+}
+
+.pce-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    margin: 0;
+}
+
+.pce-summary-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.pce-summary-row dt {
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #7c8a99;
+}
+
+.pce-summary-row dd {
+    margin: 0;
+    font-size: 0.92rem;
+    color: #243b53;
+    overflow-wrap: anywhere;
+}
+
+.pce-summary-note {
+    padding-top: 1rem;
+    margin-top: 1rem;
+    border-top: 1px solid #eef1f5;
+}
+
+@media (max-width: 1080px) {
+    .pce-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 560px) {
+    .pce-actions {
+        flex-direction: column-reverse;
+    }
+
+    .pce-btn {
+        width: 100%;
+    }
+}

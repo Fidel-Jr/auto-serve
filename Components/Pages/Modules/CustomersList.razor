@@ -1,0 +1,320 @@
+@page "/customers"
+@attribute [Authorize(Policy = Permissions.CustomersView)]
+@using System
+@using AutoServe.Entities.Customer
+@using AutoServe.Services.Customers
+@inject ICustomerService CustomerService
+
+<div class="cl-customers">
+    <header class="cl-header">
+        <div>
+            <h1 class="cl-title">Customers</h1>
+            <p class="cl-subtitle">Shared across all branches. Search first to avoid duplicates.</p>
+        </div>
+
+        <a class="cl-btn cl-btn-primary cl-add" href="/customers/new">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+            </svg>
+            Add customer
+        </a>
+    </header>
+
+    <div class="cl-stats">
+        <section class="cl-stat">
+            <span class="cl-stat-label">Total customers</span>
+            <strong class="cl-stat-value">@stats.Total</strong>
+        </section>
+        <section class="cl-stat">
+            <span class="cl-stat-label">Individuals</span>
+            <strong class="cl-stat-value">@stats.Individuals</strong>
+        </section>
+        <section class="cl-stat">
+            <span class="cl-stat-label">Companies</span>
+            <strong class="cl-stat-value">@stats.Companies</strong>
+        </section>
+        <section class="cl-stat">
+            <span class="cl-stat-label">Inactive</span>
+            <strong class="cl-stat-value">@stats.Inactive</strong>
+        </section>
+    </div>
+
+    <section class="cl-card">
+        <div class="cl-filters">
+            <div class="cl-filter cl-filter-search">
+                <label class="cl-label" for="customerSearch">Search</label>
+                <div class="cl-search">
+                    <svg class="cl-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5" />
+                        <path d="M15.8 15.8 21 21" />
+                    </svg>
+                    <input id="customerSearch" class="cl-input cl-search-input" type="search"
+                           placeholder="Name, contact number or customer number"
+                           @bind="search" @bind:event="oninput" @bind:after="ResetAndLoadAsync" />
+                </div>
+            </div>
+
+            <div class="cl-filter">
+                <label class="cl-label" for="customerTypeFilter">Customer type</label>
+                <select id="customerTypeFilter" class="cl-input cl-select"
+                        @bind="customerTypeFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="">All</option>
+                    <option value="@CustomerType.Individual">Individual</option>
+                    <option value="@CustomerType.Company">Company</option>
+                </select>
+            </div>
+
+            <div class="cl-filter">
+                <label class="cl-label" for="paymentTermFilter">Payment terms</label>
+                <select id="paymentTermFilter" class="cl-input cl-select"
+                        @bind="paymentTermFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="">All</option>
+                    <option value="@PaymentTerms.PaysAfterService">Pays after service</option>
+                    <option value="@PaymentTerms.CompanyAccount">Company account</option>
+                </select>
+            </div>
+
+            <div class="cl-filter">
+                <label class="cl-label" for="statusFilter">Status</label>
+                <select id="statusFilter" class="cl-input cl-select"
+                        @bind="statusFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="">All</option>
+                    <option value="@CustomerStatus.Active">Active</option>
+                    <option value="@CustomerStatus.Inactive">Inactive</option>
+                </select>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="cl-error" role="alert">@errorMessage</div>
+        }
+
+        <div class="cl-table-scroll">
+            <table class="cl-table">
+                <thead>
+                    <tr>
+                        <th>Number</th>
+                        <th>Name</th>
+                        <th>Type</th>
+                        <th>Contact number</th>
+                        <th>Payment terms</th>
+                        <th>Vehicles</th>
+                        <th>Status</th>
+                        <th class="cl-actions-col"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (isLoading)
+                    {
+                        <tr>
+                            <td colspan="8" class="cl-empty" role="status">
+                                <span class="cl-loading">
+                                    <span class="cl-spinner" aria-hidden="true"></span>
+                                    <span>Loading customers...</span>
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                    else if (result is null || result.Items.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="8" class="cl-empty">
+                                @(string.IsNullOrWhiteSpace(search) && string.IsNullOrEmpty(customerTypeFilter)
+                                    && string.IsNullOrEmpty(paymentTermFilter) && string.IsNullOrEmpty(statusFilter)
+                                    ? "No customers yet. Use Add customer to register the first one."
+                                    : "No customers match your filters.")
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var row in result.Items)
+                        {
+                            var customer = row.Customer;
+                            var isCompany = customer.CustomerType == CustomerType.Company;
+
+                            <tr>
+                                <td class="cl-customer-no">@customer.CustomerNo</td>
+                                <td>
+                                    <span class="cl-customer-name">@customer.Name</span>
+                                    <span class="cl-customer-meta">@SecondaryLine(row)</span>
+                                </td>
+                                <td>
+                                    <span class="cl-type cl-type-@(isCompany ? "company" : "individual")">
+                                        @(isCompany ? "Company" : "Individual")
+                                    </span>
+                                </td>
+                                <td class="cl-contact">@(string.IsNullOrWhiteSpace(customer.ContactNumber) ? "—" : customer.ContactNumber)</td>
+                                <td class="cl-payment">@PaymentTermText(customer.PaymentTerm)</td>
+                                <td class="cl-vehicles">@row.VehicleCount</td>
+                                <td>
+                                    <span class="cl-status cl-status-@customer.Status.ToString().ToLowerInvariant()">
+                                        @customer.Status
+                                    </span>
+                                </td>
+                                <td class="cl-row-actions">
+                                    <a class="cl-btn cl-btn-secondary cl-btn-sm" href="@($"/customers/{customer.Id}")">View</a>
+                                    <a class="cl-btn cl-btn-secondary cl-btn-sm" href="@($"/customers/{customer.Id}/edit")">Edit</a>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="cl-footer">
+            <span class="cl-showing">
+                Showing @StartItem to @EndItem of @(result?.TotalCount ?? 0) customers
+            </span>
+
+            <div class="cl-pager">
+                <button type="button" class="cl-btn cl-btn-secondary cl-btn-sm"
+                        disabled="@(result is null || page <= 1 || isLoading)"
+                        @onclick="() => ChangePageAsync(-1)">
+                    Previous
+                </button>
+                <button type="button" class="cl-btn cl-btn-secondary cl-btn-sm"
+                        disabled="@(result is null || page >= TotalPages || isLoading)"
+                        @onclick="() => ChangePageAsync(1)">
+                    Next
+                </button>
+            </div>
+        </div>
+    </section>
+</div>
+
+@code {
+    private const int PageSize = 10;
+
+    private CustomerListStats stats = new(0, 0, 0, 0);
+    private CustomerPage? result;
+    private string search = string.Empty;
+    private string customerTypeFilter = string.Empty;
+    private string paymentTermFilter = string.Empty;
+    private string statusFilter = string.Empty;
+    private int page = 1;
+    private bool isLoading = true;
+    private string? errorMessage;
+    private int loadVersion;
+
+    private int StartItem => result is null || result.TotalCount == 0
+        ? 0
+        : ((page - 1) * PageSize) + 1;
+
+    private int EndItem => result is null
+        ? 0
+        : Math.Min(page * PageSize, result.TotalCount);
+
+    private int TotalPages => result is null || result.TotalCount == 0
+        ? 1
+        : (int)Math.Ceiling(result.TotalCount / (double)PageSize);
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Stay in the loading state until the first page of results is in, so the
+        // empty-state message never shows while the initial fetch is still running.
+        try
+        {
+            stats = await CustomerService.GetStatsAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task ResetAndLoadAsync()
+    {
+        page = 1;
+        await LoadAsync();
+    }
+
+    private async Task ChangePageAsync(int delta)
+    {
+        var target = page + delta;
+
+        if (target < 1 || target > TotalPages)
+        {
+            return;
+        }
+
+        page = target;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var version = ++loadVersion;
+
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var filter = new CustomerListFilter(
+                search,
+                ParseEnum<CustomerType>(customerTypeFilter),
+                ParseEnum<PaymentTerms>(paymentTermFilter),
+                ParseEnum<CustomerStatus>(statusFilter),
+                page,
+                PageSize);
+
+            var loaded = await CustomerService.GetPageAsync(filter);
+
+            if (version != loadVersion)
+            {
+                return;
+            }
+
+            result = loaded;
+        }
+        catch (Exception exception)
+        {
+            if (version != loadVersion)
+            {
+                return;
+            }
+
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "Customers could not be loaded. Please try again.";
+        }
+        finally
+        {
+            if (version == loadVersion)
+            {
+                isLoading = false;
+            }
+        }
+    }
+
+    private static TEnum? ParseEnum<TEnum>(string? value) where TEnum : struct, Enum =>
+        Enum.TryParse<TEnum>(value, ignoreCase: true, out var parsed) ? parsed : null;
+
+    private static string SecondaryLine(CustomerListRow row)
+    {
+        var customer = row.Customer;
+
+        if (customer.CustomerType == CustomerType.Company)
+        {
+            return string.IsNullOrWhiteSpace(row.PrimaryContactName)
+                ? "No contact person"
+                : $"Contact: {row.PrimaryContactName}";
+        }
+
+        return string.IsNullOrWhiteSpace(customer.Email) ? "No email" : customer.Email;
+    }
+
+    private static string PaymentTermText(PaymentTerms paymentTerm) => paymentTerm switch
+    {
+        PaymentTerms.CompanyAccount => "Company account",
+        _ => "Pays after service"
+    };
+}

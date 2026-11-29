@@ -1,0 +1,209 @@
+@page "/technicians/{Id:int}"
+@attribute [Authorize(Policy = Permissions.TechnicianProfilesView)]
+@using AutoServe.Entities.Technician
+@using AutoServe.Services.Technicians
+@inject ITechnicianService TechnicianService
+
+<div class="tv-technician">
+    <nav class="tv-breadcrumb" aria-label="Breadcrumb">
+        <a href="/technicians">Technicians</a>
+        <span class="tv-crumb-sep">/</span>
+        <span class="tv-crumb-current">@(technician?.TechnicianNo ?? "Technician")</span>
+    </nav>
+
+    @if (isLoading)
+    {
+        <div class="tv-card tv-loading">Loading technician...</div>
+    }
+    else if (technician is null)
+    {
+        <div class="tv-card tv-not-found">
+            <h1 class="tv-title">Technician not found</h1>
+            <p class="tv-subtitle">@(errorMessage ?? "This technician may have been removed.")</p>
+            <a class="tv-btn tv-btn-primary" href="/technicians">Back to technicians</a>
+        </div>
+    }
+    else
+    {
+        <header class="tv-header">
+            <div class="tv-heading">
+                <div class="tv-badges">
+                    <span class="tv-status tv-status-@technician.Status.ToString().ToLowerInvariant()">
+                        @StatusText(technician.Status)
+                    </span>
+                    <span class="tv-chip">Technician profile</span>
+                </div>
+                <h1 class="tv-title">@technician.FirstName @technician.LastName</h1>
+                <p class="tv-subtitle">
+                    @technician.TechnicianNo · @Specialization(technician)
+                </p>
+            </div>
+
+            <div class="tv-header-actions">
+                <a class="tv-btn tv-btn-secondary" href="/technicians">Back to list</a>
+                <a class="tv-btn tv-btn-primary" href="@($"/technicians/{technician.Id}/edit")">Edit technician</a>
+            </div>
+        </header>
+
+        <div class="tv-layout">
+            <div class="tv-main">
+                <section class="tv-card">
+                    <h2 class="tv-card-title">Personal details</h2>
+
+                    <dl class="tv-details">
+                        <div class="tv-detail">
+                            <dt>Technician number</dt>
+                            <dd>@technician.TechnicianNo</dd>
+                        </div>
+                        <div class="tv-detail">
+                            <dt>Full name</dt>
+                            <dd>@technician.FirstName @technician.LastName</dd>
+                        </div>
+                        <div class="tv-detail">
+                            <dt>Contact number</dt>
+                            <dd>@ValueOrDash(technician.ContactNumber)</dd>
+                        </div>
+                        <div class="tv-detail">
+                            <dt>Date hired</dt>
+                            <dd>@FormatDate(technician.DateHired)</dd>
+                        </div>
+                    </dl>
+                </section>
+
+                <section class="tv-card">
+                    <h2 class="tv-card-title">Work details</h2>
+
+                    <dl class="tv-details">
+                        <div class="tv-detail">
+                            <dt>Specialization</dt>
+                            <dd>@Specialization(technician)</dd>
+                        </div>
+                        <div class="tv-detail">
+                            <dt>Branch</dt>
+                            <dd>@(technician.Branch?.Name ?? "—")</dd>
+                        </div>
+                        <div class="tv-detail">
+                            <dt>Availability</dt>
+                            <dd>@StatusText(technician.Status)</dd>
+                        </div>
+                        <div class="tv-detail">
+                            <dt>Branch code</dt>
+                            <dd>@(technician.Branch?.BranchCode ?? "—")</dd>
+                        </div>
+                    </dl>
+                </section>
+
+                <div class="tv-notice" role="note">
+                    <svg class="tv-notice-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M12 11v5" />
+                        <path d="M12 8h.01" />
+                    </svg>
+                    <p>
+                        <strong>Technicians do not use AutoServe.</strong>
+                        This profile is used only for assignments and job cards.
+                    </p>
+                </div>
+            </div>
+
+            <aside class="tv-side">
+                <section class="tv-card">
+                    <h2 class="tv-card-title">Summary</h2>
+
+                    <dl class="tv-summary">
+                        <div class="tv-summary-row">
+                            <dt>Technician number</dt>
+                            <dd>@technician.TechnicianNo</dd>
+                        </div>
+                        <div class="tv-summary-row">
+                            <dt>Branch</dt>
+                            <dd>@(technician.Branch?.Name ?? "—")</dd>
+                        </div>
+                        <div class="tv-summary-row">
+                            <dt>Availability</dt>
+                            <dd>@StatusText(technician.Status)</dd>
+                        </div>
+                        <div class="tv-summary-row">
+                            <dt>Created</dt>
+                            <dd>@FormatDate(technician.CreatedAt)</dd>
+                        </div>
+                        <div class="tv-summary-row">
+                            <dt>Last updated</dt>
+                            <dd>@FormatDate(technician.UpdatedAt)</dd>
+                        </div>
+                    </dl>
+                </section>
+
+                <section class="tv-next">
+                    <h2 class="tv-next-title">Quick actions</h2>
+                    <div class="tv-quick">
+                        <a class="tv-btn tv-btn-secondary" href="@($"/technicians/{technician.Id}/edit")">Edit technician</a>
+                        <a class="tv-btn tv-btn-secondary" href="/technicians">Back to technicians</a>
+                    </div>
+                </section>
+            </aside>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private Technician? technician;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Id <= 0)
+        {
+            isLoading = false;
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            technician = await TechnicianService.GetByIdAsync(Id);
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The technician could not be loaded. Please try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static string StatusText(TechnicianStatus status) => status switch
+    {
+        TechnicianStatus.Active => "Available",
+        TechnicianStatus.OnLeave => "On leave",
+        _ => "Inactive"
+    };
+
+    private static string Specialization(Technician technician) =>
+        string.IsNullOrWhiteSpace(technician.Specialization)
+            ? "General mechanic"
+            : technician.Specialization;
+
+    private static string ValueOrDash(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "—" : value;
+
+    private static string FormatDate(DateOnly value) =>
+        value.Year < 1900 ? "—" : value.ToString("MMM d, yyyy");
+
+    private static string FormatDate(DateTime value) =>
+        value.ToLocalTime().ToString("MMM d, yyyy");
+}

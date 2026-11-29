@@ -1,0 +1,323 @@
+@page "/vehicles"
+@attribute [Authorize(Policy = Permissions.VehiclesView)]
+@using System
+@using AutoServe.Entities.Customer
+@using AutoServe.Entities.Vehicle
+@using AutoServe.Services.Vehicles
+@inject IVehicleService VehicleService
+
+<div class="vl-vehicles">
+    <header class="vl-header">
+        <div>
+            <h1 class="vl-title">Vehicles</h1>
+            <p class="vl-subtitle">Every vehicle is linked to a customer and is shared by all branches.</p>
+        </div>
+
+        <a class="vl-btn vl-btn-primary vl-add" href="/vehicles/new">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+            </svg>
+            Add vehicle
+        </a>
+    </header>
+
+    <div class="vl-stats">
+        <section class="vl-stat">
+            <span class="vl-stat-label">Total vehicles</span>
+            <strong class="vl-stat-value">@stats.Total</strong>
+        </section>
+        <section class="vl-stat">
+            <span class="vl-stat-label">Company vehicles</span>
+            <strong class="vl-stat-value">@stats.Company</strong>
+        </section>
+        <section class="vl-stat">
+            <span class="vl-stat-label">Individual vehicles</span>
+            <strong class="vl-stat-value">@stats.Individual</strong>
+        </section>
+    </div>
+
+    <section class="vl-card">
+        <div class="vl-filters">
+            <div class="vl-filter vl-filter-search">
+                <label class="vl-label" for="vehicleSearch">Search</label>
+                <div class="vl-search">
+                    <svg class="vl-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5" />
+                        <path d="M15.8 15.8 21 21" />
+                    </svg>
+                    <input id="vehicleSearch" class="vl-input vl-search-input" type="search"
+                           placeholder="Plate, make, model, owner or vehicle number"
+                           @bind="search" @bind:event="oninput" @bind:after="ResetAndLoadAsync" />
+                </div>
+            </div>
+
+            <div class="vl-filter">
+                <label class="vl-label" for="vehicleTypeFilter">Vehicle type</label>
+                <select id="vehicleTypeFilter" class="vl-input vl-select"
+                        @bind="vehicleTypeFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="">All types</option>
+                    @foreach (var type in Enum.GetValues<VehicleType>())
+                    {
+                        <option value="@type">@type</option>
+                    }
+                </select>
+            </div>
+
+            <div class="vl-filter">
+                <label class="vl-label" for="ownerTypeFilter">Owner type</label>
+                <select id="ownerTypeFilter" class="vl-input vl-select"
+                        @bind="ownerTypeFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="">All owners</option>
+                    <option value="@CustomerType.Individual">Individuals</option>
+                    <option value="@CustomerType.Company">Companies</option>
+                </select>
+            </div>
+
+            <div class="vl-filter">
+                <label class="vl-label" for="statusFilter">Status</label>
+                <select id="statusFilter" class="vl-input vl-select"
+                        @bind="statusFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="">All</option>
+                    @foreach (var status in Enum.GetValues<VehicleStatus>())
+                    {
+                        <option value="@status">@status</option>
+                    }
+                </select>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="vl-error" role="alert">@errorMessage</div>
+        }
+
+        <div class="vl-table-scroll">
+            <table class="vl-table">
+                <thead>
+                    <tr>
+                        <th>Vehicle no.</th>
+                        <th>Plate</th>
+                        <th>Vehicle</th>
+                        <th>Type</th>
+                        <th>Owner</th>
+                        <th>Assigned driver</th>
+                        <th>Mileage</th>
+                        <th>Status</th>
+                        <th class="vl-actions-col"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (isLoading)
+                    {
+                        <tr>
+                            <td colspan="9" class="vl-empty" role="status">
+                                <span class="vl-loading">
+                                    <span class="vl-spinner" aria-hidden="true"></span>
+                                    <span>Loading vehicles...</span>
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                    else if (result is null || result.Items.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="9" class="vl-empty">
+                                @(string.IsNullOrWhiteSpace(search) && string.IsNullOrEmpty(vehicleTypeFilter)
+                                    && string.IsNullOrEmpty(ownerTypeFilter) && string.IsNullOrEmpty(statusFilter)
+                                    ? "No vehicles yet. Use Add vehicle to register the first one."
+                                    : "No vehicles match your filters.")
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var vehicle in result.Items)
+                        {
+                            var isCompany = vehicle.Customer?.CustomerType == CustomerType.Company;
+                            var hasDriver = !string.IsNullOrWhiteSpace(vehicle.AssignedDriver);
+
+                            <tr>
+                                <td class="vl-vehicle-no">@vehicle.VehicleNo</td>
+                                <td class="vl-plate">@vehicle.PlateNumber</td>
+                                <td>
+                                    <span class="vl-vehicle-make">@vehicle.Make</span>
+                                    <span class="vl-vehicle-model">@vehicle.Model</span>
+                                    <span class="vl-vehicle-meta">@VehicleMeta(vehicle)</span>
+                                </td>
+                                <td>
+                                    <span class="vl-badge">@vehicle.VehicleType</span>
+                                </td>
+                                <td>
+                                    <span class="vl-owner-name">@vehicle.Customer?.Name</span>
+                                    <span class="vl-owner-meta">@vehicle.Customer?.CustomerNo</span>
+                                    <span class="vl-owner-type">@(isCompany ? "Company" : "Individual")</span>
+                                </td>
+                                <td class="vl-driver">
+                                    @if (isCompany)
+                                    {
+                                        @(hasDriver ? vehicle.AssignedDriver : "Not assigned")
+                                    }
+                                    else
+                                    {
+                                        <span class="vl-dash">—</span>
+                                    }
+                                </td>
+                                <td class="vl-mileage">@vehicle.CurrentMileage.ToString("N0") km</td>
+                                <td>
+                                    <span class="vl-status vl-status-@vehicle.Status.ToString().ToLowerInvariant()">
+                                        @vehicle.Status
+                                    </span>
+                                </td>
+                                <td class="vl-row-actions">
+                                    <a class="vl-btn vl-btn-secondary vl-btn-sm"
+                                       href="@($"/vehicles/{vehicle.Id}")">View</a>
+                                    <a class="vl-btn vl-btn-secondary vl-btn-sm"
+                                       href="@($"/vehicles/{vehicle.Id}/edit")">Edit</a>
+                                    <a class="vl-btn vl-btn-navy vl-btn-sm" href="/repair-orders">
+                                        New repair order
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="vl-footer">
+            <span class="vl-showing">
+                Showing @StartItem to @EndItem of @(result?.TotalCount ?? 0) vehicles
+            </span>
+
+            <div class="vl-pager">
+                <button type="button" class="vl-btn vl-btn-secondary vl-btn-sm"
+                        disabled="@(result is null || page <= 1 || isLoading)"
+                        @onclick="() => ChangePageAsync(-1)">
+                    Previous
+                </button>
+                <button type="button" class="vl-btn vl-btn-secondary vl-btn-sm"
+                        disabled="@(result is null || page >= TotalPages || isLoading)"
+                        @onclick="() => ChangePageAsync(1)">
+                    Next
+                </button>
+            </div>
+        </div>
+    </section>
+</div>
+
+@code {
+    private const int PageSize = 10;
+
+    private VehicleListStats stats = new(0, 0, 0);
+    private VehiclePage? result;
+    private string search = string.Empty;
+    private string vehicleTypeFilter = string.Empty;
+    private string ownerTypeFilter = string.Empty;
+    private string statusFilter = string.Empty;
+    private int page = 1;
+    private bool isLoading = true;
+    private string? errorMessage;
+    private int loadVersion;
+
+    private int StartItem => result is null || result.TotalCount == 0
+        ? 0
+        : ((page - 1) * PageSize) + 1;
+
+    private int EndItem => result is null
+        ? 0
+        : Math.Min(page * PageSize, result.TotalCount);
+
+    private int TotalPages => result is null || result.TotalCount == 0
+        ? 1
+        : (int)Math.Ceiling(result.TotalCount / (double)PageSize);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            stats = await VehicleService.GetStatsAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task ResetAndLoadAsync()
+    {
+        page = 1;
+        await LoadAsync();
+    }
+
+    private async Task ChangePageAsync(int delta)
+    {
+        var target = page + delta;
+
+        if (target < 1 || target > TotalPages)
+        {
+            return;
+        }
+
+        page = target;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var version = ++loadVersion;
+
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var filter = new VehicleListFilter(
+                search,
+                ParseEnum<VehicleType>(vehicleTypeFilter),
+                ParseEnum<CustomerType>(ownerTypeFilter),
+                ParseEnum<VehicleStatus>(statusFilter),
+                page,
+                PageSize);
+
+            var loaded = await VehicleService.GetPageAsync(filter);
+
+            if (version != loadVersion)
+            {
+                return;
+            }
+
+            result = loaded;
+        }
+        catch (Exception exception)
+        {
+            if (version != loadVersion)
+            {
+                return;
+            }
+
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "Vehicles could not be loaded. Please try again.";
+        }
+        finally
+        {
+            if (version == loadVersion)
+            {
+                isLoading = false;
+            }
+        }
+    }
+
+    private static TEnum? ParseEnum<TEnum>(string? value) where TEnum : struct, Enum =>
+        Enum.TryParse<TEnum>(value, ignoreCase: true, out var parsed) ? parsed : null;
+
+    private static string VehicleMeta(Vehicle vehicle) =>
+        string.IsNullOrWhiteSpace(vehicle.Color)
+            ? vehicle.ModelYear.ToString()
+            : $"{vehicle.ModelYear} · {vehicle.Color}";
+}

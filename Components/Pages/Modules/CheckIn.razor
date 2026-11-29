@@ -1,0 +1,566 @@
+@page "/check-in"
+@attribute [Authorize(Policy = Permissions.CheckInView)]
+@using AutoServe.Entities.Customer
+@using AutoServe.Entities.Vehicle
+@using AutoServe.Services.CheckIn
+@inject ICheckInService CheckInService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+
+<div class="ci-checkin">
+    <header class="ci-header">
+        <h1 class="ci-title">Check-in</h1>
+        <p class="ci-subtitle">Start a new repair order. Find the customer and their vehicle first.</p>
+    </header>
+
+    <ol class="ci-steps" aria-label="Check-in steps">
+        <li class="ci-step is-current">
+            <span class="ci-step-number">1</span>
+            <span class="ci-step-label">Find customer and vehicle</span>
+        </li>
+        <li class="ci-step">
+            <span class="ci-step-number">2</span>
+            <span class="ci-step-label">Complaint and mileage</span>
+        </li>
+        <li class="ci-step">
+            <span class="ci-step-number">3</span>
+            <span class="ci-step-label">Print job card</span>
+        </li>
+    </ol>
+
+    <div class="ci-layout">
+        <div class="ci-main">
+            <section class="ci-card ci-search-card">
+                <h2 class="ci-card-title">Search</h2>
+
+                <label class="ci-label" for="checkInSearch">
+                    Name, phone number, plate number or customer number
+                </label>
+
+                <div class="ci-search">
+                    <svg class="ci-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5" />
+                        <path d="M15.8 15.8 21 21" />
+                    </svg>
+                    <input id="checkInSearch" class="ci-search-input" type="search"
+                           placeholder="e.g. Juan, 0917, NAB 4821 or CUST-0001"
+                           @bind="search" @bind:event="oninput" @bind:after="OnSearchChangedAsync" />
+                </div>
+
+                <div class="ci-notfound-row">
+                    <span class="ci-notfound">Not found?</span>
+
+                    @if (canCreateCustomer)
+                    {
+                        <a class="ci-btn ci-btn-outline" href="/customers/new">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                                 fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+                                 stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="9" cy="8" r="3.2" />
+                                <path d="M3.5 20c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5" />
+                                <path d="M18 7v6M15 10h6" />
+                            </svg>
+                            Add new customer
+                        </a>
+                    }
+
+                    @if (canCreateVehicle)
+                    {
+                        <a class="ci-btn ci-btn-outline" href="/vehicles/new">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                                 fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+                                 stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 5v14M5 12h14" />
+                            </svg>
+                            Add vehicle
+                        </a>
+                    }
+                </div>
+            </section>
+
+            <section class="ci-card ci-results-card">
+                @if (!string.IsNullOrWhiteSpace(errorMessage))
+                {
+                    <div class="ci-error" role="alert">@errorMessage</div>
+                }
+
+                @if (string.IsNullOrWhiteSpace(search))
+                {
+                    <h2 class="ci-section-title">Recently served</h2>
+
+                    @if (isLoadingRecent)
+                    {
+                        <div class="ci-empty" role="status">
+                            <span class="ci-spinner" aria-hidden="true"></span>
+                            <span>Loading customers...</span>
+                        </div>
+                    }
+                    else if (recent.Count == 0)
+                    {
+                        <div class="ci-empty">
+                            No customers have been served yet. Use Add new customer to get started.
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="ci-list">
+                            @foreach (var option in recent)
+                            {
+                                var customer = option.Customer;
+                                var selectable = IsCustomerSelectable(option);
+
+                                <button type="button"
+                                        class="ci-row @(selectedCustomer?.Customer.Id == customer.Id ? "is-selected" : null) @(selectable ? null : "is-disabled")"
+                                        disabled="@(!selectable)"
+                                        aria-pressed="@(selectedCustomer?.Customer.Id == customer.Id)"
+                                        @onclick="() => SelectCustomerAsync(option)">
+                                    <span class="ci-avatar">@Initials(customer.Name)</span>
+                                    <span class="ci-row-main">
+                                        <span class="ci-row-title">@customer.Name</span>
+                                        <span class="ci-row-meta">@customer.CustomerNo · @customer.ContactNumber</span>
+                                    </span>
+                                    <span class="ci-row-trailing">
+                                        <span class="ci-row-count">@VehicleCountLabel(option.VehicleCount)</span>
+                                        @if (!selectable)
+                                        {
+                                            <span class="ci-badge ci-badge-inactive">Inactive</span>
+                                        }
+                                    </span>
+                                </button>
+                            }
+                        </div>
+                    }
+
+                    <p class="ci-hint">Start typing above to search all customers and vehicles.</p>
+                }
+                else if (isLoadingSearch)
+                {
+                    <div class="ci-empty" role="status">
+                        <span class="ci-spinner" aria-hidden="true"></span>
+                        <span>Searching...</span>
+                    </div>
+                }
+                else if (result is null || (result.Customers.Count == 0 && result.Vehicles.Count == 0))
+                {
+                    <div class="ci-empty">
+                        No customers or vehicles match “@search”. Check the spelling or add a new record.
+                    </div>
+                }
+                else
+                {
+                    @if (result.Customers.Count > 0)
+                    {
+                        <h2 class="ci-section-title">Customers</h2>
+
+                        <div class="ci-list">
+                            @foreach (var option in result.Customers)
+                            {
+                                var customer = option.Customer;
+                                var selectable = IsCustomerSelectable(option);
+
+                                <button type="button"
+                                        class="ci-row @(selectedCustomer?.Customer.Id == customer.Id ? "is-selected" : null) @(selectable ? null : "is-disabled")"
+                                        disabled="@(!selectable)"
+                                        aria-pressed="@(selectedCustomer?.Customer.Id == customer.Id)"
+                                        @onclick="() => SelectCustomerAsync(option)">
+                                    <span class="ci-avatar">@Initials(customer.Name)</span>
+                                    <span class="ci-row-main">
+                                        <span class="ci-row-title">@customer.Name</span>
+                                        <span class="ci-row-meta">@customer.CustomerNo · @customer.ContactNumber</span>
+                                    </span>
+                                    <span class="ci-row-trailing">
+                                        <span class="ci-row-count">@VehicleCountLabel(option.VehicleCount)</span>
+                                        @if (!selectable)
+                                        {
+                                            <span class="ci-badge ci-badge-inactive">Inactive</span>
+                                        }
+                                    </span>
+                                </button>
+                            }
+                        </div>
+                    }
+
+                    @if (result.Vehicles.Count > 0)
+                    {
+                        <h2 class="ci-section-title @(result.Customers.Count > 0 ? "ci-section-title-spaced" : null)">
+                            Vehicles
+                        </h2>
+
+                        <div class="ci-list">
+                            @foreach (var option in result.Vehicles)
+                            {
+                                var vehicle = option.Vehicle;
+                                var selectable = IsVehicleSelectable(option);
+
+                                <button type="button"
+                                        class="ci-row @(selectedVehicle?.Vehicle.Id == vehicle.Id ? "is-selected" : null) @(selectable ? null : "is-disabled")"
+                                        disabled="@(!selectable)"
+                                        aria-pressed="@(selectedVehicle?.Vehicle.Id == vehicle.Id)"
+                                        @onclick="() => SelectVehicleAsync(option)">
+                                    <span class="ci-avatar ci-avatar-vehicle">@VehicleInitials(vehicle.PlateNumber)</span>
+                                    <span class="ci-row-main">
+                                        <span class="ci-row-title">@vehicle.PlateNumber</span>
+                                        <span class="ci-row-meta">@VehicleMeta(vehicle) · @option.Customer.Name</span>
+                                    </span>
+                                    <span class="ci-row-trailing">
+                                        @if (vehicle.Status != VehicleStatus.Active)
+                                        {
+                                            <span class="ci-badge ci-badge-inactive">@vehicle.Status</span>
+                                        }
+                                        else if (option.Customer.Status != CustomerStatus.Active)
+                                        {
+                                            <span class="ci-badge ci-badge-inactive">Owner inactive</span>
+                                        }
+                                        <span class="ci-row-count">@vehicle.VehicleNo</span>
+                                    </span>
+                                </button>
+                            }
+                        </div>
+                    }
+                }
+
+                @if (selectedCustomer is not null)
+                {
+                    <div class="ci-owner-block">
+                        <div class="ci-owner-head">
+                            <h2 class="ci-section-title ci-section-title-inline">
+                                Vehicles for @selectedCustomer.Customer.Name
+                            </h2>
+                            <span class="ci-owner-no">@selectedCustomer.Customer.CustomerNo</span>
+                        </div>
+
+                        @if (isLoadingVehicles)
+                        {
+                            <div class="ci-empty ci-empty-compact" role="status">
+                                <span class="ci-spinner" aria-hidden="true"></span>
+                                <span>Loading vehicles...</span>
+                            </div>
+                        }
+                        else if (customerVehicles.Count == 0)
+                        {
+                            <div class="ci-empty ci-empty-compact">
+                                This customer has no vehicles yet.
+                                <a class="ci-inline-link" href="/vehicles/new">Add vehicle</a>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="ci-list">
+                                @foreach (var option in customerVehicles)
+                                {
+                                    var vehicle = option.Vehicle;
+                                    var selectable = IsVehicleSelectable(option);
+
+                                    <button type="button"
+                                            class="ci-row ci-row-compact @(selectedVehicle?.Vehicle.Id == vehicle.Id ? "is-selected" : null) @(selectable ? null : "is-disabled")"
+                                            disabled="@(!selectable)"
+                                            aria-pressed="@(selectedVehicle?.Vehicle.Id == vehicle.Id)"
+                                            @onclick="() => SelectVehicleAsync(option)">
+                                        <span class="ci-avatar ci-avatar-vehicle">@VehicleInitials(vehicle.PlateNumber)</span>
+                                        <span class="ci-row-main">
+                                            <span class="ci-row-title">@vehicle.PlateNumber</span>
+                                            <span class="ci-row-meta">@VehicleMeta(vehicle)</span>
+                                        </span>
+                                        <span class="ci-row-trailing">
+                                            @if (vehicle.Status != VehicleStatus.Active)
+                                            {
+                                                <span class="ci-badge ci-badge-inactive">@vehicle.Status</span>
+                                            }
+                                            <span class="ci-row-count">@vehicle.VehicleNo</span>
+                                        </span>
+                                    </button>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            </section>
+        </div>
+
+        <aside class="ci-side">
+            <section class="ci-card ci-summary">
+                <h2 class="ci-card-title">This repair order</h2>
+
+                <div class="ci-summary-field">
+                    <span class="ci-summary-label">Customer</span>
+                    @if (selectedCustomer is not null)
+                    {
+                        <span class="ci-summary-value">@selectedCustomer.Customer.Name</span>
+                        <span class="ci-summary-meta">
+                            @selectedCustomer.Customer.CustomerNo · @selectedCustomer.Customer.ContactNumber
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="ci-summary-value is-empty">Not selected</span>
+                        <span class="ci-summary-meta">Search and pick a customer or vehicle.</span>
+                    }
+                </div>
+
+                <div class="ci-summary-field">
+                    <span class="ci-summary-label">Vehicle</span>
+                    @if (selectedVehicle is not null)
+                    {
+                        <span class="ci-summary-value">@selectedVehicle.Vehicle.PlateNumber</span>
+                        <span class="ci-summary-meta">
+                            @VehicleMeta(selectedVehicle.Vehicle) · @selectedVehicle.Vehicle.VehicleNo
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="ci-summary-value is-empty">Not selected</span>
+                    }
+                </div>
+
+                <div class="ci-summary-divider"></div>
+
+                <div class="ci-summary-row">
+                    <span>Branch</span>
+                    <strong>@branchName</strong>
+                </div>
+
+                <button type="button" class="ci-btn ci-btn-primary ci-continue"
+                        disabled="@(!CanContinue)" @onclick="ContinueAsync">
+                    Continue
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                         fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <path d="M5 12h14M13 6l6 6-6 6" />
+                    </svg>
+                </button>
+
+                @if (!CanContinue)
+                {
+                    <p class="ci-summary-hint">Pick a customer and a vehicle to continue.</p>
+                }
+
+                <button type="button" class="ci-btn ci-btn-outline ci-clear"
+                        disabled="@(selectedCustomer is null && selectedVehicle is null)"
+                        @onclick="ClearSelection">
+                    Clear selection
+                </button>
+            </section>
+        </aside>
+    </div>
+</div>
+
+@code {
+    private string search = string.Empty;
+    private string branchName = "—";
+    private CheckInSearchResult? result;
+    private IReadOnlyList<CheckInCustomerOption> recent = Array.Empty<CheckInCustomerOption>();
+    private IReadOnlyList<CheckInVehicleOption> customerVehicles = Array.Empty<CheckInVehicleOption>();
+    private CheckInCustomerOption? selectedCustomer;
+    private CheckInVehicleOption? selectedVehicle;
+    private bool isLoadingRecent = true;
+    private bool isLoadingSearch;
+    private bool isLoadingVehicles;
+    private string? errorMessage;
+    private int searchVersion;
+
+    private bool CanContinue => selectedCustomer is not null && selectedVehicle is not null;
+    private bool canCreateCustomer;
+    private bool canCreateVehicle;
+    private bool canCheckIn;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var branch = authState.User.FindFirst("branch")?.Value;
+
+        canCreateCustomer = authState.User.HasClaim(PermissionClaims.Type, Permissions.CustomersCreate);
+        canCreateVehicle = authState.User.HasClaim(PermissionClaims.Type, Permissions.VehiclesCreate);
+        canCheckIn = authState.User.HasClaim(PermissionClaims.Type, Permissions.CheckInCreate);
+
+        if (!string.IsNullOrWhiteSpace(branch))
+        {
+            branchName = branch;
+        }
+
+        await LoadRecentAsync();
+    }
+
+    private async Task LoadRecentAsync()
+    {
+        isLoadingRecent = true;
+
+        try
+        {
+            recent = await CheckInService.GetRecentCustomersAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            recent = Array.Empty<CheckInCustomerOption>();
+        }
+        finally
+        {
+            isLoadingRecent = false;
+        }
+    }
+
+    private async Task OnSearchChangedAsync()
+    {
+        var version = ++searchVersion;
+        errorMessage = null;
+
+        if (string.IsNullOrWhiteSpace(search))
+        {
+            isLoadingSearch = false;
+            result = null;
+            return;
+        }
+
+        isLoadingSearch = true;
+
+        try
+        {
+            var loaded = await CheckInService.SearchAsync(search);
+
+            if (version != searchVersion)
+            {
+                return;
+            }
+
+            result = loaded;
+        }
+        catch (Exception exception)
+        {
+            if (version != searchVersion)
+            {
+                return;
+            }
+
+            System.Diagnostics.Debug.WriteLine(exception);
+            result = CheckInSearchResult.Empty;
+            errorMessage = "Search could not be completed. Please try again.";
+        }
+        finally
+        {
+            if (version == searchVersion)
+            {
+                isLoadingSearch = false;
+            }
+        }
+    }
+
+    private async Task SelectCustomerAsync(CheckInCustomerOption option)
+    {
+        if (!IsCustomerSelectable(option))
+        {
+            return;
+        }
+
+        selectedCustomer = option;
+        selectedVehicle = null;
+        await LoadCustomerVehiclesAsync(option.Customer.Id);
+    }
+
+    private async Task SelectVehicleAsync(CheckInVehicleOption option)
+    {
+        if (!IsVehicleSelectable(option))
+        {
+            return;
+        }
+
+        selectedVehicle = option;
+        selectedCustomer = new CheckInCustomerOption(option.Customer, 0);
+        await LoadCustomerVehiclesAsync(option.Customer.Id);
+    }
+
+    private async Task LoadCustomerVehiclesAsync(int customerId)
+    {
+        isLoadingVehicles = true;
+        customerVehicles = Array.Empty<CheckInVehicleOption>();
+
+        try
+        {
+            var loaded = await CheckInService.GetCustomerVehiclesAsync(customerId);
+            customerVehicles = loaded;
+
+            if (selectedCustomer is not null)
+            {
+                selectedCustomer = selectedCustomer with { VehicleCount = loaded.Count };
+            }
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The customer's vehicles could not be loaded. Please try again.";
+        }
+        finally
+        {
+            isLoadingVehicles = false;
+        }
+    }
+
+    private void ClearSelection()
+    {
+        selectedCustomer = null;
+        selectedVehicle = null;
+        customerVehicles = Array.Empty<CheckInVehicleOption>();
+    }
+
+    private void ContinueAsync()
+    {
+        if (!canCheckIn || !CanContinue)
+        {
+            return;
+        }
+
+        Navigation.NavigateTo(
+            $"/check-in/complaint?customerId={selectedCustomer!.Customer.Id}&vehicleId={selectedVehicle!.Vehicle.Id}");
+    }
+
+    private static bool IsCustomerSelectable(CheckInCustomerOption option) =>
+        option.Customer.Status == CustomerStatus.Active;
+
+    private static bool IsVehicleSelectable(CheckInVehicleOption option) =>
+        option.Vehicle.Status == VehicleStatus.Active &&
+        option.Customer.Status == CustomerStatus.Active;
+
+    private static string VehicleCountLabel(int count) => count switch
+    {
+        0 => "No vehicles",
+        1 => "1 vehicle",
+        _ => $"{count} vehicles"
+    };
+
+    private static string VehicleMeta(Vehicle vehicle)
+    {
+        var description = string.Join(" ", new[] { vehicle.Make, vehicle.Model }
+            .Where(part => !string.IsNullOrWhiteSpace(part)));
+
+        return string.IsNullOrWhiteSpace(description)
+            ? vehicle.ModelYear.ToString()
+            : $"{description} · {vehicle.ModelYear}";
+    }
+
+    private static string Initials(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return "?";
+        }
+
+        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+        return parts.Length >= 2
+            ? string.Concat(parts[0][0], parts[^1][0]).ToUpperInvariant()
+            : name[..Math.Min(2, name.Length)].ToUpperInvariant();
+    }
+
+    private static string VehicleInitials(string? plateNumber)
+    {
+        if (string.IsNullOrWhiteSpace(plateNumber))
+        {
+            return "—";
+        }
+
+        var compact = plateNumber.Replace(" ", string.Empty);
+
+        return compact[..Math.Min(2, compact.Length)].ToUpperInvariant();
+    }
+}

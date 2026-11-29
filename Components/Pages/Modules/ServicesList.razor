@@ -1,0 +1,488 @@
+@page "/services"
+@attribute [Authorize(Policy = Permissions.ServicesView)]
+@using System
+@using System.Globalization
+@using AutoServe.Entities.Service
+@using AutoServe.Services.Catalog
+@inject IServiceCatalogService ServiceCatalog
+
+<div class="svl-services">
+    <header class="svl-header">
+        <div>
+            <h1 class="svl-title">Services</h1>
+            <p class="svl-subtitle">Shared by all branches. Changes apply to new estimates only.</p>
+        </div>
+
+        <div class="svl-header-actions">
+            <button type="button" class="svl-btn svl-btn-secondary" @onclick="OpenCategoriesAsync">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                     fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                     stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 7h16M4 12h16M4 17h10" />
+                </svg>
+                Manage categories
+            </button>
+
+            <a class="svl-btn svl-btn-primary" href="/services/new">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                     fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                     stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" />
+                </svg>
+                Add service
+            </a>
+        </div>
+    </header>
+
+    <div class="svl-stats">
+        <section class="svl-stat">
+            <span class="svl-stat-label">Services</span>
+            <strong class="svl-stat-value">@stats.Total</strong>
+        </section>
+        <section class="svl-stat">
+            <span class="svl-stat-label">Active</span>
+            <strong class="svl-stat-value">@stats.Active</strong>
+        </section>
+        <section class="svl-stat">
+            <span class="svl-stat-label">Categories</span>
+            <strong class="svl-stat-value">@stats.Categories</strong>
+        </section>
+    </div>
+
+    <section class="svl-card">
+        <div class="svl-filters">
+            <div class="svl-filter svl-filter-search">
+                <label class="svl-label" for="serviceSearch">Search</label>
+                <div class="svl-search">
+                    <svg class="svl-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5" />
+                        <path d="M15.8 15.8 21 21" />
+                    </svg>
+                    <input id="serviceSearch" class="svl-input svl-search-input" type="search"
+                           placeholder="Service name or number"
+                           @bind="search" @bind:event="oninput" @bind:after="ResetAndLoadAsync" />
+                </div>
+            </div>
+
+            <div class="svl-filter">
+                <label class="svl-label" for="categoryFilter">Category</label>
+                <select id="categoryFilter" class="svl-input svl-select"
+                        @bind="categoryFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="">All categories</option>
+                    @foreach (var category in categories)
+                    {
+                        <option value="@category.Id">@category.Name</option>
+                    }
+                </select>
+            </div>
+
+            <div class="svl-filter">
+                <label class="svl-label" for="statusFilter">Status</label>
+                <select id="statusFilter" class="svl-input svl-select"
+                        @bind="statusFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="">All</option>
+                    <option value="@ServiceStatus.Active">Active</option>
+                    <option value="@ServiceStatus.Inactive">Inactive</option>
+                </select>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="svl-error" role="alert">@errorMessage</div>
+        }
+
+        <div class="svl-table-scroll">
+            <table class="svl-table">
+                <thead>
+                    <tr>
+                        <th>Number</th>
+                        <th>Service</th>
+                        <th>Category</th>
+                        <th>Standard hours</th>
+                        <th>Labor rate / hr</th>
+                        <th>Standard labor</th>
+                        <th>Status</th>
+                        <th class="svl-actions-col"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (isLoading)
+                    {
+                        <tr>
+                            <td colspan="8" class="svl-empty" role="status">
+                                <span class="svl-loading">
+                                    <span class="svl-spinner" aria-hidden="true"></span>
+                                    <span>Loading services...</span>
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                    else if (result is null || result.Items.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="8" class="svl-empty">
+                                @(string.IsNullOrWhiteSpace(search) && string.IsNullOrEmpty(categoryFilter)
+                                    && string.IsNullOrEmpty(statusFilter)
+                                    ? "No services yet. Use Add service to create the first one."
+                                    : "No services match your filters.")
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var row in result.Items)
+                        {
+                            var service = row.Service;
+
+                            <tr>
+                                <td class="svl-code">@service.ServiceCode</td>
+                                <td class="svl-service">
+                                    <a class="svl-name" href="@($"/services/{service.Id}/edit")">@service.Name</a>
+                                    <span class="svl-desc">
+                                        @(string.IsNullOrWhiteSpace(service.Description)
+                                            ? "No description"
+                                            : service.Description)
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="svl-category">@row.CategoryName</span>
+                                </td>
+                                <td class="svl-num">@Hours(service.StandardHours)</td>
+                                <td class="svl-num">@Peso(service.LaborRate)</td>
+                                <td class="svl-num">@Peso(service.StandardHours * service.LaborRate)</td>
+                                <td>
+                                    <span class="svl-status svl-status-@service.Status.ToString().ToLowerInvariant()">
+                                        @service.Status
+                                    </span>
+                                </td>
+                                <td class="svl-row-actions">
+                                    <a class="svl-btn svl-btn-secondary svl-btn-sm"
+                                       href="@($"/services/{service.Id}/edit")">Edit</a>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="svl-footer">
+            <span class="svl-showing">
+                Showing @StartItem to @EndItem of @(result?.TotalCount ?? 0) services
+            </span>
+
+            <div class="svl-pager">
+                <button type="button" class="svl-btn svl-btn-secondary svl-btn-sm"
+                        disabled="@(result is null || page <= 1 || isLoading)"
+                        @onclick="() => ChangePageAsync(-1)">
+                    Previous
+                </button>
+                <button type="button" class="svl-btn svl-btn-secondary svl-btn-sm"
+                        disabled="@(result is null || page >= TotalPages || isLoading)"
+                        @onclick="() => ChangePageAsync(1)">
+                    Next
+                </button>
+            </div>
+        </div>
+    </section>
+</div>
+
+@if (isCategoryPanelOpen)
+{
+    <div class="svl-backdrop" @onclick="CloseCategories">
+        <section class="svl-modal" role="dialog" aria-modal="true" aria-labelledby="categoriesTitle"
+                 @onclick:stopPropagation="true">
+            <header class="svl-modal-head">
+                <div>
+                    <h2 id="categoriesTitle" class="svl-modal-title">Categories</h2>
+                    <p class="svl-modal-subtitle">Categories group services on estimates and reports.</p>
+                </div>
+                <button type="button" class="svl-modal-close" aria-label="Close" @onclick="CloseCategories">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18"
+                         fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <path d="M6 6l12 12M18 6L6 18" />
+                    </svg>
+                </button>
+            </header>
+
+            <div class="svl-modal-body">
+                @if (!string.IsNullOrWhiteSpace(categoryError))
+                {
+                    <div class="svl-error" role="alert">@categoryError</div>
+                }
+
+                @if (!string.IsNullOrWhiteSpace(categoryMessage))
+                {
+                    <div class="svl-success" role="status">@categoryMessage</div>
+                }
+
+                @if (categoryDrafts.Count == 0)
+                {
+                    <p class="svl-modal-empty">No categories yet. Add the first one below.</p>
+                }
+                else
+                {
+                    <ul class="svl-category-list">
+                        @foreach (var draft in categoryDrafts)
+                        {
+                            <li class="svl-category-row">
+                                <input class="svl-input" type="text" maxlength="100"
+                                       aria-label="Category name" @bind="draft.Draft" />
+                                <button type="button" class="svl-btn svl-btn-secondary svl-btn-sm"
+                                        disabled="@(string.IsNullOrWhiteSpace(draft.Draft) || draft.Draft.Trim() == draft.Name)"
+                                        @onclick="() => RenameCategoryAsync(draft)">
+                                    Save
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                }
+
+                <div class="svl-category-add">
+                    <label class="svl-label" for="newCategory">New category</label>
+                    <div class="svl-category-row">
+                        <input id="newCategory" class="svl-input" type="text" maxlength="100"
+                               placeholder="e.g. Brakes" @bind="newCategoryName" />
+                        <button type="button" class="svl-btn svl-btn-primary svl-btn-sm"
+                                disabled="@string.IsNullOrWhiteSpace(newCategoryName)"
+                                @onclick="AddCategoryAsync">
+                            Add
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <footer class="svl-modal-foot">
+                <button type="button" class="svl-btn svl-btn-secondary" @onclick="CloseCategories">Done</button>
+            </footer>
+        </section>
+    </div>
+}
+
+@code {
+    private const int PageSize = 8;
+
+    private ServiceCatalogStats stats = new(0, 0, 0);
+    private ServicePage? result;
+    private IReadOnlyList<ServiceCategory> categories = Array.Empty<ServiceCategory>();
+    private string search = string.Empty;
+    private string categoryFilter = string.Empty;
+    private string statusFilter = string.Empty;
+    private int page = 1;
+    private bool isLoading = true;
+    private string? errorMessage;
+    private int loadVersion;
+
+    private bool isCategoryPanelOpen;
+    private List<CategoryDraft> categoryDrafts = new();
+    private string newCategoryName = string.Empty;
+    private string? categoryError;
+    private string? categoryMessage;
+
+    private int StartItem => result is null || result.TotalCount == 0
+        ? 0
+        : ((page - 1) * PageSize) + 1;
+
+    private int EndItem => result is null
+        ? 0
+        : Math.Min(page * PageSize, result.TotalCount);
+
+    private int TotalPages => result is null || result.TotalCount == 0
+        ? 1
+        : (int)Math.Ceiling(result.TotalCount / (double)PageSize);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            stats = await ServiceCatalog.GetStatsAsync();
+            categories = await ServiceCatalog.GetCategoriesAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task ResetAndLoadAsync()
+    {
+        page = 1;
+        await LoadAsync();
+    }
+
+    private async Task ChangePageAsync(int delta)
+    {
+        var target = page + delta;
+
+        if (target < 1 || target > TotalPages)
+        {
+            return;
+        }
+
+        page = target;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var version = ++loadVersion;
+
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var filter = new ServiceListFilter(
+                search,
+                int.TryParse(categoryFilter, out var categoryId) && categoryId > 0 ? categoryId : null,
+                ParseStatus(statusFilter),
+                page,
+                PageSize);
+
+            var loaded = await ServiceCatalog.GetPageAsync(filter);
+
+            if (version != loadVersion)
+            {
+                return;
+            }
+
+            result = loaded;
+        }
+        catch (Exception exception)
+        {
+            if (version != loadVersion)
+            {
+                return;
+            }
+
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "Services could not be loaded. Please try again.";
+        }
+        finally
+        {
+            if (version == loadVersion)
+            {
+                isLoading = false;
+            }
+        }
+    }
+
+    private async Task OpenCategoriesAsync()
+    {
+        categoryError = null;
+        categoryMessage = null;
+        newCategoryName = string.Empty;
+
+        try
+        {
+            var loaded = await ServiceCatalog.GetCategoriesAsync();
+            categoryDrafts = loaded
+                .Select(category => new CategoryDraft
+                {
+                    Id = category.Id,
+                    Name = category.Name,
+                    Draft = category.Name
+                })
+                .ToList();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            categoryDrafts = new List<CategoryDraft>();
+            categoryError = "Categories could not be loaded. Please try again.";
+        }
+
+        isCategoryPanelOpen = true;
+    }
+
+    private void CloseCategories()
+    {
+        isCategoryPanelOpen = false;
+    }
+
+    private async Task AddCategoryAsync()
+    {
+        categoryError = null;
+        categoryMessage = null;
+
+        try
+        {
+            var created = await ServiceCatalog.CreateCategoryAsync(newCategoryName);
+            categoryDrafts.Add(new CategoryDraft
+            {
+                Id = created.Id,
+                Name = created.Name,
+                Draft = created.Name
+            });
+            categoryDrafts = categoryDrafts.OrderBy(draft => draft.Name).ToList();
+            newCategoryName = string.Empty;
+            categoryMessage = $"Category \"{created.Name}\" added.";
+            await RefreshCategoryDataAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            categoryError = exception is InvalidOperationException
+                ? exception.Message
+                : "The category could not be added. Please try again.";
+        }
+    }
+
+    private async Task RenameCategoryAsync(CategoryDraft draft)
+    {
+        categoryError = null;
+        categoryMessage = null;
+
+        try
+        {
+            var renamed = await ServiceCatalog.RenameCategoryAsync(draft.Id, draft.Draft);
+            draft.Name = renamed.Name;
+            draft.Draft = renamed.Name;
+            categoryMessage = $"Saved as \"{renamed.Name}\".";
+            await RefreshCategoryDataAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            categoryError = exception is InvalidOperationException
+                ? exception.Message
+                : "The category could not be saved. Please try again.";
+        }
+    }
+
+    private async Task RefreshCategoryDataAsync()
+    {
+        try
+        {
+            categories = await ServiceCatalog.GetCategoriesAsync();
+            stats = await ServiceCatalog.GetStatsAsync();
+            await LoadAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+        }
+    }
+
+    private static ServiceStatus? ParseStatus(string? value) =>
+        Enum.TryParse<ServiceStatus>(value, ignoreCase: true, out var parsed) ? parsed : null;
+
+    private static string Hours(decimal value) =>
+        value.ToString("0.0", CultureInfo.InvariantCulture);
+
+    private static string Peso(decimal value) =>
+        "₱" + value.ToString("N2", CultureInfo.InvariantCulture);
+
+    private sealed class CategoryDraft
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string Draft { get; set; } = string.Empty;
+    }
+}

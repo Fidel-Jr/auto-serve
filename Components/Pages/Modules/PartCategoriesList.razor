@@ -1,0 +1,190 @@
+@page "/part-categories"
+@attribute [Authorize(Policy = Permissions.PartCategoriesView)]
+@using AutoServe.Services.Parts
+@inject IPartsCatalogService PartsCatalog
+
+<div class="pc-categories">
+    <header class="pc-header">
+        <div>
+            <h1 class="pc-title">Part categories</h1>
+            <p class="pc-subtitle">
+                Category records used to group parts in the catalog, filters and reports.
+            </p>
+        </div>
+
+        <a class="pc-btn pc-btn-primary" href="/part-categories/new">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+            </svg>
+            Add category
+        </a>
+    </header>
+
+    <div class="pc-stats">
+        <section class="pc-stat">
+            <span class="pc-stat-label">Total categories</span>
+            <strong class="pc-stat-value">@TotalCategories</strong>
+        </section>
+        <section class="pc-stat">
+            <span class="pc-stat-label">In use</span>
+            <strong class="pc-stat-value">@CategoriesInUse</strong>
+        </section>
+        <section class="pc-stat">
+            <span class="pc-stat-label">Empty</span>
+            <strong class="pc-stat-value">@EmptyCategories</strong>
+        </section>
+        <section class="pc-stat">
+            <span class="pc-stat-label">Categorized parts</span>
+            <strong class="pc-stat-value">@PartsCategorized</strong>
+        </section>
+    </div>
+
+    <section class="pc-card">
+        <div class="pc-filters">
+            <div class="pc-filter pc-filter-search">
+                <label class="pc-label" for="categorySearch">Search</label>
+                <div class="pc-search">
+                    <svg class="pc-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5" />
+                        <path d="M15.8 15.8 21 21" />
+                    </svg>
+                    <input id="categorySearch" class="pc-input pc-search-input" type="search"
+                           placeholder="Category name or description"
+                           @bind="search" @bind:event="oninput" @bind:after="ApplyFilter" />
+                </div>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="pc-error" role="alert">@errorMessage</div>
+        }
+
+        <div class="pc-table-scroll">
+            <table class="pc-table">
+                <thead>
+                    <tr>
+                        <th>Category</th>
+                        <th>Description</th>
+                        <th>Parts</th>
+                        <th>Last updated</th>
+                        <th class="pc-actions-col"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (isLoading)
+                    {
+                        <tr>
+                            <td colspan="5" class="pc-empty" role="status">
+                                <span class="pc-loading">
+                                    <span class="pc-spinner" aria-hidden="true"></span>
+                                    <span>Loading categories...</span>
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                    else if (categories.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="5" class="pc-empty">
+                                @(string.IsNullOrWhiteSpace(search)
+                                    ? "No part categories yet. Use Add category to create the first one."
+                                    : "No part categories match your search.")
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var category in categories)
+                        {
+                            <tr>
+                                <td class="pc-name">@category.Name</td>
+                                <td class="pc-description">
+                                    @(string.IsNullOrWhiteSpace(category.Description) ? "—" : category.Description)
+                                </td>
+                                <td>
+                                    <span class="pc-count">@category.PartCount</span>
+                                </td>
+                                <td class="pc-updated">
+                                    @category.UpdatedAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt")
+                                </td>
+                                <td class="pc-row-actions">
+                                    <a class="pc-btn pc-btn-secondary pc-btn-sm"
+                                       href="@($"/part-categories/{category.Id}/edit")">Edit</a>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="pc-footer">
+            <span class="pc-showing">
+                Showing @categories.Count of @TotalCategories categories
+            </span>
+        </div>
+    </section>
+</div>
+
+@code {
+    private IReadOnlyList<PartCategoryRow> allCategories = Array.Empty<PartCategoryRow>();
+    private IReadOnlyList<PartCategoryRow> categories = Array.Empty<PartCategoryRow>();
+    private string search = string.Empty;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    private int TotalCategories => allCategories.Count;
+    private int CategoriesInUse => allCategories.Count(category => category.PartCount > 0);
+    private int EmptyCategories => allCategories.Count(category => category.PartCount == 0);
+    private int PartsCategorized => allCategories.Sum(category => category.PartCount);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            allCategories = await PartsCatalog.GetCategoryRecordsAsync();
+            ApplyFilter();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "Part categories could not be loaded. Please try again.";
+            allCategories = Array.Empty<PartCategoryRow>();
+            categories = Array.Empty<PartCategoryRow>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void ApplyFilter()
+    {
+        if (string.IsNullOrWhiteSpace(search))
+        {
+            categories = allCategories;
+            return;
+        }
+
+        var term = search.Trim();
+
+        categories = allCategories
+            .Where(category =>
+                category.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                category.Description.Contains(term, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+}

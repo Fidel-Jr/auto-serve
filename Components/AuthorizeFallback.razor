@@ -1,0 +1,29 @@
+@inject NavigationManager Navigation
+
+@if (AuthenticationState.User.Identity?.IsAuthenticated == true)
+{
+    <div class="container py-5">
+        <div class="card mx-auto shadow-sm" style="max-width: 32rem;">
+            <div class="card-body text-center">
+                <h1 class="h3 mb-2">Access denied</h1>
+                <p class="text-muted">
+                    Your permissions do not allow access to this page.
+                </p>
+                <a class="btn btn-primary" href="/">Back to Home</a>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public AuthenticationState AuthenticationState { get; set; } = default!;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender && AuthenticationState.User.Identity?.IsAuthenticated != true)
+        {
+            Navigation.NavigateTo("/login");
+        }
+    }
+}

@@ -1,0 +1,9 @@
+﻿# Visual Studio
+.vs/
+
+# Build folders
+bin/
+obj/
+
+# Node.js (if applicable)
+node_modules/

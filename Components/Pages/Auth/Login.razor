@@ -1,0 +1,194 @@
+﻿@page "/login"
+@layout Layout.EmptyLayout
+@attribute [AllowAnonymous]
+@using AutoServe.Services.Auth
+@using Microsoft.AspNetCore.Components.Authorization
+@inject IAuthService AuthService
+@inject IPermissionService PermissionService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+
+<div class="container-fluid vh-100 p-0">
+    <div class="row g-0 h-100">
+
+        <div class="col-lg-6 d-none d-lg-flex login-brand position-relative overflow-hidden
+                    flex-column align-items-center justify-content-center text-center">
+            <div class="login-logo-badge rounded-circle d-flex align-items-center bg-white
+                        justify-content-center mb-4 position-relative">
+                <img src="images/ui/icon-white.png" alt="AutoServe" class="login-logo" />
+            </div>
+
+            <div class="login-wordmark fw-bold position-relative">
+                <span class="text-white">Auto</span><span class="text-brand">Serve</span>
+            </div>
+
+            <div class="d-flex align-items-center gap-3 mt-3 position-relative">
+                <span class="brand-line"></span>
+                <span class="brand-tagline text-white text-uppercase">
+                    Automotive Service Center
+                </span>
+                <span class="brand-line"></span>
+            </div>
+        </div>
+
+        <div class="col-12 col-lg-6 d-flex align-items-center justify-content-center
+                    bg-white p-3 p-md-4">
+            <div class="login-card w-100 p-4">
+                <h3 class="fw-bold mb-1 text-brand-navy">Sign in</h3>
+                <p class="text-muted mb-4">Use your AutoServe account to continue.</p>
+
+                <form @onsubmit="HandleLoginAsync">
+                    <div class="mb-3">
+                        <label for="username" class="form-label fw-semibold text-brand-navy">
+                            Username
+                        </label>
+
+                        <div class="input-icon">
+                            <svg class="input-icon-svg" xmlns="http://www.w3.org/2000/svg"
+                                 viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true">
+                                <path d="M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6m2-3a2 2 0 1 1-4 0 2 2 0 0 1 4 0m4 8c0 1-1 1-1 1H3s-1 0-1-1 1-4 6-4 6 3 6 4m-1-.004c-.001-.246-.154-.986-.832-1.664C11.516 10.68 10.289 10 8 10s-3.516.68-4.168 1.332c-.678.678-.83 1.418-.832 1.664z" />
+                            </svg>
+                            <input type="text"
+                                   id="username"
+                                   class="form-control ps-5"
+                                   placeholder="Enter your username"
+                                   autocomplete="username"
+                                   @bind="username" />
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="password" class="form-label fw-semibold text-brand-navy">
+                            Password
+                        </label>
+
+                        <div class="input-icon">
+                            <svg class="input-icon-svg" xmlns="http://www.w3.org/2000/svg"
+                                 viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true">
+                                <path d="M8 1a2 2 0 0 1 2 2v4H6V3a2 2 0 0 1 2-2m3 6V3a3 3 0 0 0-6 0v4a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2M5 8h6a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1" />
+                            </svg>
+                            <input type="@(showPassword ? "text" : "password")"
+                                   id="password"
+                                   class="form-control ps-5 pe-5"
+                                   placeholder="Enter your password"
+                                   autocomplete="current-password"
+                                   @bind="password" />
+                            <button type="button"
+                                    class="btn password-toggle"
+                                    title="@(showPassword ? "Hide password" : "Show password")"
+                                    aria-label="@(showPassword ? "Hide password" : "Show password")"
+                                    @onclick="TogglePassword">
+                                @if (showPassword)
+                                {
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"
+                                         width="18" height="18" fill="currentColor" aria-hidden="true">
+                                        <path d="M13.359 11.238C15.06 9.72 16 8 16 8s-3-5.5-8-5.5a7 7 0 0 0-2.79.588l.77.771A6 6 0 0 1 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13 13 0 0 1 14.828 8q-.086.13-.195.288c-.335.48-.83 1.12-1.465 1.755q-.247.248-.517.486z" />
+                                        <path d="M11.297 9.176a3.5 3.5 0 0 0-4.474-4.474l.823.823a2.5 2.5 0 0 1 2.829 2.829zm-2.943 1.299.822.822a3.5 3.5 0 0 1-4.474-4.474l.823.823a2.5 2.5 0 0 0 2.829 2.829" />
+                                        <path d="M3.35 5.47q-.27.24-.518.487A13 13 0 0 0 1.172 8l.195.288c.335.48.83 1.12 1.465 1.755C4.121 11.332 5.881 12.5 8 12.5c.716 0 1.39-.133 2.02-.36l.77.772A7 7 0 0 1 8 13.5C3 13.5 0 8 0 8s.939-1.721 2.641-3.238l.708.709zm10.296 8.884-12-12 .708-.708 12 12z" />
+                                    </svg>
+                                }
+                                else
+                                {
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"
+                                         width="18" height="18" fill="currentColor" aria-hidden="true">
+                                        <path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8M1.173 8a13 13 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5s3.879 1.168 5.168 2.457A13 13 0 0 1 14.828 8q-.086.13-.195.288c-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5s-3.879-1.168-5.168-2.457A13 13 0 0 1 1.172 8z" />
+                                        <path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0" />
+                                    </svg>
+                                }
+                            </button>
+                        </div>
+                    </div>
+
+                    @* <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox"
+                                   id="rememberMe" @bind="rememberMe" />
+                            <label class="form-check-label" for="rememberMe">
+                                Remember my username
+                            </label>
+                        </div>
+
+                        <a href="#" class="text-brand-orange text-decoration-none fw-semibold">
+                            Forgot password?
+                        </a>
+                    </div> *@
+
+                    <button type="submit"
+                            class="btn btn-brand w-100 fw-semibold"
+                            disabled="@isLoading">
+                        @if (isLoading)
+                        {
+                            <span class="spinner-border spinner-border-sm me-2" role="status"></span>
+                            <span>Signing in...</span>
+                        }
+                        else
+                        {
+                            <span>Sign in</span>
+                        }
+                    </button>
+
+                    @if (!string.IsNullOrWhiteSpace(errorMessage))
+                    {
+                        <div class="alert alert-danger mt-3 mb-0 py-2 text-center">
+                            @errorMessage
+                        </div>
+                    }
+                </form>
+
+                @* <p class="text-muted text-center small mt-4 mb-0">
+                    Accounts are created by the shop owner. Contact your
+                    administrator if you cannot sign in.
+                </p> *@
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private string username = "";
+    private string password = "";
+    private bool rememberMe;
+    private bool isLoading;
+    private bool showPassword;
+    private string errorMessage = "";
+
+    private void TogglePassword() => showPassword = !showPassword;
+
+    private async Task HandleLoginAsync()
+    {
+        isLoading = true;
+        errorMessage = "";
+
+        try
+        {
+            if (string.IsNullOrWhiteSpace(username) ||
+                string.IsNullOrWhiteSpace(password))
+            {
+                errorMessage = "Please enter your username and password.";
+                return;
+            }
+
+            var user = await AuthService.LoginAsync(username, password);
+            var permissions = await PermissionService.GetCodesForRoleAsync(user.Role?.Name ?? string.Empty);
+
+            if (AuthStateProvider is AuthStateProvider authStateProvider)
+            {
+                authStateProvider.MarkUserAsAuthenticated(user, permissions);
+            }
+
+            Navigation.NavigateTo("/");
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            errorMessage = exception.Message;
+        }
+        catch (Exception)
+        {
+            errorMessage = "Unable to sign in right now. Please try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+}

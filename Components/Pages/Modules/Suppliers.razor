@@ -1,0 +1,346 @@
+@page "/suppliers/new"
+@page "/suppliers/{Id:int}/edit"
+@attribute [Authorize(Policy = Permissions.SuppliersView)]
+@using AutoServe.Entities.Part
+@using AutoServe.Services.Parts
+@inject ISupplierService SupplierService
+@inject NavigationManager Navigation
+
+<div class="sfe-supplier">
+    <nav class="sfe-breadcrumb" aria-label="Breadcrumb">
+        <a href="/suppliers">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15"
+                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 12H5M11 18l-6-6 6-6" />
+            </svg>
+            Back to suppliers
+        </a>
+    </nav>
+
+    <h1 class="sfe-title">@(IsEdit ? "Edit supplier" : "Add supplier")</h1>
+    <p class="sfe-subtitle">
+        Suppliers are shared by all branches. Purchase order details come in a later step.
+    </p>
+
+    <div class="sfe-layout">
+        <div class="sfe-main">
+            <section class="sfe-card">
+                <h2 class="sfe-card-title">Supplier details</h2>
+
+                @if (isLoading)
+                {
+                    <p class="sfe-loading" role="status">Loading supplier...</p>
+                }
+                else
+                {
+                    <div class="sfe-field">
+                        <label class="sfe-label" for="supplierName">
+                            Supplier name <span class="sfe-required">*</span>
+                        </label>
+                        <input id="supplierName" class="sfe-input" type="text" maxlength="100"
+                               placeholder="e.g. AutoParts Depot" @bind="name" />
+                    </div>
+
+                    <div class="sfe-row">
+                        <div class="sfe-field">
+                            <label class="sfe-label" for="contactPerson">
+                                Contact person <span class="sfe-optional">(optional)</span>
+                            </label>
+                            <input id="contactPerson" class="sfe-input" type="text" maxlength="70"
+                                   placeholder="e.g. Ramon Cruz" @bind="contactPerson" />
+                        </div>
+
+                        <div class="sfe-field">
+                            <label class="sfe-label" for="contactNumber">
+                                Contact number <span class="sfe-required">*</span>
+                            </label>
+                            <input id="contactNumber" class="sfe-input" type="text" maxlength="15"
+                                   placeholder="e.g. 0917 300 4455" @bind="contactNumber" />
+                        </div>
+                    </div>
+
+                    <div class="sfe-field">
+                        <label class="sfe-label" for="supplierEmail">
+                            Email <span class="sfe-optional">(optional)</span>
+                        </label>
+                        <input id="supplierEmail" class="sfe-input" type="email" maxlength="70"
+                               placeholder="e.g. orders@supplier.com" @bind="email" />
+                    </div>
+
+                    <div class="sfe-field">
+                        <label class="sfe-label" for="supplierAddress">
+                            Address <span class="sfe-optional">(optional)</span>
+                        </label>
+                        <textarea id="supplierAddress" class="sfe-input sfe-textarea" maxlength="255"
+                                  placeholder="Street, city, province" @bind="address"></textarea>
+                        <div class="sfe-counter">@address.Length / 255</div>
+                    </div>
+                }
+            </section>
+
+            <section class="sfe-card">
+                <h2 class="sfe-card-title">Status</h2>
+
+                <div class="sfe-status-grid">
+                    <label class="sfe-status-option">
+                        <input type="radio" name="supplierStatus" value="active"
+                               checked="@(status == SupplierStatus.Active)"
+                               @onchange="() => status = SupplierStatus.Active" />
+                        <span class="sfe-radio" aria-hidden="true"></span>
+                        <span class="sfe-status-text">
+                            <span class="sfe-status-name">Active</span>
+                            <span class="sfe-status-desc">Shown when choosing a supplier.</span>
+                        </span>
+                    </label>
+
+                    <label class="sfe-status-option">
+                        <input type="radio" name="supplierStatus" value="inactive"
+                               checked="@(status == SupplierStatus.Inactive)"
+                               @onchange="() => status = SupplierStatus.Inactive" />
+                        <span class="sfe-radio" aria-hidden="true"></span>
+                        <span class="sfe-status-text">
+                            <span class="sfe-status-name">Inactive</span>
+                            <span class="sfe-status-desc">Hidden from new orders. Old records keep it.</span>
+                        </span>
+                    </label>
+
+                    <label class="sfe-status-option">
+                        <input type="radio" name="supplierStatus" value="suspended"
+                               checked="@(status == SupplierStatus.Suspended)"
+                               @onchange="() => status = SupplierStatus.Suspended" />
+                        <span class="sfe-radio" aria-hidden="true"></span>
+                        <span class="sfe-status-text">
+                            <span class="sfe-status-name">Suspended</span>
+                            <span class="sfe-status-desc">Off the list until reviewed.</span>
+                        </span>
+                    </label>
+                </div>
+            </section>
+
+            @if (errors.Count > 0)
+            {
+                <div class="sfe-alert sfe-alert-danger" role="alert">
+                    <strong>Please fix the following before saving:</strong>
+                    <ul>
+                        @foreach (var error in errors)
+                        {
+                            <li>@error</li>
+                        }
+                    </ul>
+                </div>
+            }
+            else if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="sfe-alert sfe-alert-danger" role="alert">@errorMessage</div>
+            }
+
+            <div class="sfe-actions">
+                <button type="button" class="sfe-btn sfe-btn-primary"
+                        disabled="@(isSaving || isLoading)" @onclick="SaveAsync">
+                    @(isSaving ? "Saving..." : IsEdit ? "Save changes" : "Save supplier")
+                </button>
+                <button type="button" class="sfe-btn sfe-btn-secondary" disabled="@isSaving"
+                        @onclick="Cancel">
+                    Cancel
+                </button>
+            </div>
+        </div>
+
+        <aside class="sfe-side">
+            <section class="sfe-card">
+                <h2 class="sfe-card-title">Summary</h2>
+
+                <dl class="sfe-summary">
+                    <div class="sfe-summary-row">
+                        <dt>Supplier</dt>
+                        <dd>@(string.IsNullOrWhiteSpace(name) ? "—" : name.Trim())</dd>
+                    </div>
+                    <div class="sfe-summary-row">
+                        <dt>Contact person</dt>
+                        <dd>@(string.IsNullOrWhiteSpace(contactPerson) ? "—" : contactPerson.Trim())</dd>
+                    </div>
+                    <div class="sfe-summary-row">
+                        <dt>Contact number</dt>
+                        <dd>@(string.IsNullOrWhiteSpace(contactNumber) ? "—" : contactNumber.Trim())</dd>
+                    </div>
+                    <div class="sfe-summary-row">
+                        <dt>Status</dt>
+                        <dd>
+                            <span class="sfe-status sfe-status-@status.ToString().ToLowerInvariant()">
+                                @status
+                            </span>
+                        </dd>
+                    </div>
+                </dl>
+
+                <p class="sfe-help sfe-summary-note">
+                    Active suppliers can be chosen on parts and purchase orders.
+                </p>
+            </section>
+        </aside>
+    </div>
+</div>
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private string name = string.Empty;
+    private string contactPerson = string.Empty;
+    private string contactNumber = string.Empty;
+    private string email = string.Empty;
+    private string address = string.Empty;
+    private SupplierStatus status = SupplierStatus.Active;
+
+    private bool isLoading;
+    private bool isSaving;
+    private string? errorMessage;
+    private IReadOnlyList<string> errors = Array.Empty<string>();
+
+    private bool IsEdit => Id is > 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!IsEdit)
+        {
+            return;
+        }
+
+        isLoading = true;
+
+        try
+        {
+            var supplier = await SupplierService.GetAsync(Id!.Value);
+
+            if (supplier is null)
+            {
+                errorMessage = "That supplier could not be found. It may have been removed.";
+                return;
+            }
+
+            name = supplier.Name;
+            contactPerson = supplier.ContactPerson ?? string.Empty;
+            contactNumber = supplier.ContactNumber ?? string.Empty;
+            email = supplier.Email ?? string.Empty;
+            address = supplier.Address ?? string.Empty;
+            status = Enum.IsDefined(typeof(SupplierStatus), supplier.Status)
+                ? supplier.Status
+                : SupplierStatus.Active;
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The supplier could not be loaded. Please try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void Cancel()
+    {
+        Navigation.NavigateTo("/suppliers");
+    }
+
+    private async Task SaveAsync()
+    {
+        if (isSaving || isLoading)
+        {
+            return;
+        }
+
+        errorMessage = null;
+        errors = Validate();
+
+        if (errors.Count > 0)
+        {
+            return;
+        }
+
+        isSaving = true;
+
+        try
+        {
+            var supplier = new Supplier
+            {
+                Name = name.Trim(),
+                ContactPerson = contactPerson.Trim(),
+                ContactNumber = contactNumber.Trim(),
+                Email = email.Trim(),
+                Address = address.Trim(),
+                Status = status
+            };
+
+            if (IsEdit)
+            {
+                await SupplierService.UpdateAsync(Id!.Value, supplier);
+            }
+            else
+            {
+                await SupplierService.CreateAsync(supplier);
+            }
+
+            Navigation.NavigateTo("/suppliers");
+        }
+        catch (InvalidOperationException exception)
+        {
+            errorMessage = exception.Message;
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The supplier could not be saved. Please try again.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private List<string> Validate()
+    {
+        var results = new List<string>();
+
+        var trimmedName = name.Trim();
+
+        if (trimmedName.Length == 0)
+        {
+            results.Add("Supplier name is required.");
+        }
+        else if (trimmedName.Length > 100)
+        {
+            results.Add("Supplier names cannot be longer than 100 characters.");
+        }
+
+        if (contactPerson.Trim().Length > 70)
+        {
+            results.Add("Contact person cannot be longer than 70 characters.");
+        }
+
+        var trimmedNumber = contactNumber.Trim();
+
+        if (trimmedNumber.Length == 0)
+        {
+            results.Add("Contact number is required.");
+        }
+        else if (trimmedNumber.Length > 15)
+        {
+            results.Add("Contact numbers cannot be longer than 15 characters.");
+        }
+
+        var trimmedEmail = email.Trim();
+
+        if (trimmedEmail.Length > 0 && (!trimmedEmail.Contains('@') || trimmedEmail.Length > 70))
+        {
+            results.Add("Enter a valid email address or leave it blank.");
+        }
+
+        if (address.Trim().Length > 255)
+        {
+            results.Add("Address cannot be longer than 255 characters.");
+        }
+
+        return results;
+    }
+}

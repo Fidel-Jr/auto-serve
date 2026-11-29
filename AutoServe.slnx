@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="AutoServe.csproj">
+    <Deploy Solution="Debug|*" />
+  </Project>
+</Solution>

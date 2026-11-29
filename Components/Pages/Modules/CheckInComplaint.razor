@@ -1,0 +1,430 @@
+@page "/check-in/complaint"
+@attribute [Authorize(Policy = Permissions.CheckInView)]
+@using AutoServe.Entities.RepairOrder
+@using AutoServe.Services.RepairOrders
+@inject IRepairOrderService RepairOrderService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+
+<div class="ct-checkin">
+    <header class="ct-header">
+        <h1 class="ct-title">Check-in</h1>
+        <p class="ct-subtitle">Record why the customer came in and who will inspect the vehicle.</p>
+    </header>
+
+    <ol class="ct-steps" aria-label="Check-in steps">
+        <li class="ct-step is-done">
+            <span class="ct-step-number">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15"
+                     fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"
+                     stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 12.5l4.2 4.2L19 7" />
+                </svg>
+            </span>
+            <span class="ct-step-label">Find customer and vehicle</span>
+        </li>
+        <li class="ct-step is-current">
+            <span class="ct-step-number">2</span>
+            <span class="ct-step-label">Complaint and mileage</span>
+        </li>
+        <li class="ct-step">
+            <span class="ct-step-number">3</span>
+            <span class="ct-step-label">Print job card</span>
+        </li>
+    </ol>
+
+    @if (isLoading)
+    {
+        <section class="ct-card ct-loading" role="status">
+            <span class="ct-spinner" aria-hidden="true"></span>
+            <span>Loading the customer and vehicle...</span>
+        </section>
+    }
+    else if (context is null)
+    {
+        <section class="ct-card ct-not-found">
+            <h2 class="ct-card-title">Customer or vehicle not available</h2>
+            <p class="ct-subtitle">Go back to check-in and pick an active customer and vehicle.</p>
+            <a class="ct-btn ct-btn-primary" href="/check-in">Back to check-in</a>
+        </section>
+    }
+    else
+    {
+        <div class="ct-layout">
+            <div class="ct-main">
+                <section class="ct-card ct-selection">
+                    <div class="ct-selection-head">
+                        <h2 class="ct-card-title ct-card-title-inline">Customer and vehicle</h2>
+                        <a class="ct-change" href="/check-in">Change</a>
+                    </div>
+
+                    <div class="ct-selection-grid">
+                        <div class="ct-selection-item">
+                            <span class="ct-avatar">@Initials(context.Customer.Name)</span>
+                            <span class="ct-selection-text">
+                                <span class="ct-selection-title">@context.Customer.Name</span>
+                                <span class="ct-selection-meta">
+                                    @context.Customer.CustomerNo · @context.Customer.ContactNumber
+                                </span>
+                            </span>
+                        </div>
+
+                        <div class="ct-selection-item">
+                            <span class="ct-avatar ct-avatar-vehicle">
+                                @VehicleInitials(context.Vehicle.PlateNumber)
+                            </span>
+                            <span class="ct-selection-text">
+                                <span class="ct-selection-title">@context.Vehicle.PlateNumber</span>
+                                <span class="ct-selection-meta">@VehicleMeta(context.Vehicle)</span>
+                            </span>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="ct-card">
+                    <h2 class="ct-card-title">Reason for visit</h2>
+
+                    @if (!string.IsNullOrWhiteSpace(errorMessage))
+                    {
+                        <div class="ct-error" role="alert">@errorMessage</div>
+                    }
+
+                    <div class="ct-field">
+                        <label class="ct-label" for="complaint">
+                            Customer complaint <span class="ct-required">*</span>
+                        </label>
+                        <textarea id="complaint" class="ct-input ct-textarea" rows="5" maxlength="500"
+                                  placeholder="e.g. Front brakes squeal when stopping, especially downhill."
+                                  @bind="complaint" @bind:event="oninput"></textarea>
+                        <p class="ct-help">@complaint.Length / 500</p>
+                    </div>
+
+                    <div class="ct-row">
+                        <div class="ct-field">
+                            <label class="ct-label" for="requestedService">
+                                Requested service <span class="ct-optional">(optional)</span>
+                            </label>
+                            <input id="requestedService" class="ct-input" type="text" maxlength="255"
+                                   placeholder="e.g. Brake pad replacement"
+                                   @bind="requestedService" @bind:event="oninput" />
+                            <p class="ct-help">What the customer asked for, if they know.</p>
+                        </div>
+
+                        <div class="ct-field">
+                            <label class="ct-label" for="mileageIn">
+                                Mileage in (km) <span class="ct-required">*</span>
+                            </label>
+                            <input id="mileageIn" class="ct-input" type="number" min="1"
+                                   placeholder="e.g. 64500" @bind="mileageIn" />
+                            <p class="ct-help">Last recorded: @context.LastMileage.ToString("N0") km</p>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="ct-card">
+                    <h2 class="ct-card-title">Assign a technician</h2>
+
+                    @if (context.Technicians.Count == 0)
+                    {
+                        <div class="ct-empty">
+                            No available technicians in @context.Branch.Name. Ask a manager to make a
+                            technician available before creating this repair order.
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="ct-technician-list" role="radiogroup" aria-label="Available technicians">
+                            @foreach (var technician in context.Technicians)
+                            {
+                                <button type="button"
+                                        class="ct-technician @(selectedTechnicianId == technician.Id ? "is-selected" : null)"
+                                        role="radio"
+                                        aria-checked="@(selectedTechnicianId == technician.Id)"
+                                        @onclick="() => SelectTechnician(technician.Id)">
+                                    <span class="ct-avatar">@Initials(technician.FullName)</span>
+                                    <span class="ct-technician-main">
+                                        <span class="ct-technician-name">@technician.FullName</span>
+                                        <span class="ct-technician-meta">
+                                            @technician.TechnicianNo
+                                            @if (!string.IsNullOrWhiteSpace(technician.Specialization))
+                                            {
+                                                <text> · @technician.Specialization</text>
+                                            }
+                                        </span>
+                                    </span>
+                                    <span class="ct-technician-trailing">
+                                        <span class="ct-open-jobs">@OpenJobsLabel(technician.OpenJobs)</span>
+                                        <span class="ct-badge">Available</span>
+                                    </span>
+                                </button>
+                            }
+                        </div>
+
+                        <p class="ct-help ct-help-spaced">
+                            Only technicians of the @context.Branch.Name branch are listed. The technician
+                            writes the findings on the printed job card.
+                        </p>
+                    }
+                </section>
+
+                <div class="ct-actions">
+                    <button type="button" class="ct-btn ct-btn-primary"
+                            disabled="@(!CanCreate || isCreating)"
+                            @onclick="CreateAsync">
+                        @if (isCreating)
+                        {
+                            <span class="ct-spinner ct-spinner-light" aria-hidden="true"></span>
+                            <span>Creating repair order...</span>
+                        }
+                        else
+                        {
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                                 fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+                                 stroke-linejoin="round" aria-hidden="true">
+                                <path d="M6 3h9l4 4v14H6z" />
+                                <path d="M15 3v4h4" />
+                                <path d="M9 13h6M9 17h4" />
+                            </svg>
+                            <span>Create repair order and print job card</span>
+                        }
+                    </button>
+
+                    <a class="ct-btn ct-btn-outline" href="/check-in">Back</a>
+                </div>
+
+                @if (!canCheckIn)
+                {
+                    <p class="ct-hint">You do not have permission to create repair orders.</p>
+                }
+                else if (!CanCreate)
+                {
+                    <p class="ct-hint">
+                        Enter the complaint, mileage in, and choose a technician to create the repair order.
+                    </p>
+                }
+            </div>
+
+            <aside class="ct-side">
+                <section class="ct-card ct-summary">
+                    <h2 class="ct-card-title">This repair order</h2>
+
+                    <div class="ct-summary-row">
+                        <span>RO number</span>
+                        <strong>Assigned on create</strong>
+                    </div>
+                    <div class="ct-summary-row">
+                        <span>Status</span>
+                        <strong>Pending Inspection</strong>
+                    </div>
+                    <div class="ct-summary-row">
+                        <span>Branch</span>
+                        <strong>@context.Branch.Name (@context.Branch.BranchCode)</strong>
+                    </div>
+                    <div class="ct-summary-row">
+                        <span>Customer</span>
+                        <strong>@context.Customer.Name</strong>
+                    </div>
+                    <div class="ct-summary-row">
+                        <span>Vehicle</span>
+                        <strong>@context.Vehicle.PlateNumber</strong>
+                    </div>
+
+                    <div class="ct-summary-divider"></div>
+
+                    <div class="ct-summary-row">
+                        <span>Technician</span>
+                        <strong>@SelectedTechnicianName</strong>
+                    </div>
+                    <div class="ct-summary-row">
+                        <span>Mileage in</span>
+                        <strong>@MileageSummary</strong>
+                    </div>
+
+                    <div class="ct-summary-divider"></div>
+
+                    <div class="ct-summary-row">
+                        <span>Created by</span>
+                        <strong>@createdByName</strong>
+                    </div>
+
+                    <p class="ct-summary-note">
+                        The RO number is assigned when you create the order.
+                    </p>
+                </section>
+            </aside>
+        </div>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "customerId")]
+    public int? CustomerId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "vehicleId")]
+    public int? VehicleId { get; set; }
+
+    private CheckInRepairOrderContext? context;
+    private string complaint = string.Empty;
+    private string requestedService = string.Empty;
+    private int mileageIn;
+    private int? selectedTechnicianId;
+    private string createdByName = "—";
+    private bool isLoading = true;
+    private bool isCreating;
+    private bool canCheckIn;
+    private string? errorMessage;
+
+    private bool CanCreate =>
+        canCheckIn &&
+        context is not null &&
+        !string.IsNullOrWhiteSpace(complaint) &&
+        mileageIn > 0 &&
+        selectedTechnicianId is > 0;
+
+    private string SelectedTechnicianName
+    {
+        get
+        {
+            if (selectedTechnicianId is null || context is null)
+            {
+                return "—";
+            }
+
+            var technician = context.Technicians
+                .FirstOrDefault(item => item.Id == selectedTechnicianId);
+
+            return technician?.FullName ?? "—";
+        }
+    }
+
+    private string MileageSummary => mileageIn > 0 ? $"{mileageIn:N0} km" : "—";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        createdByName = authState.User.FindFirst(ClaimTypes.GivenName)?.Value ?? "—";
+        canCheckIn = authState.User.HasClaim(PermissionClaims.Type, Permissions.CheckInCreate);
+
+        if (CustomerId is null or <= 0 || VehicleId is null or <= 0)
+        {
+            isLoading = false;
+            context = null;
+            return;
+        }
+
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            context = await RepairOrderService.GetCheckInContextAsync(CustomerId.Value, VehicleId.Value);
+
+            if (context is not null)
+            {
+                mileageIn = context.Vehicle.CurrentMileage;
+                selectedTechnicianId = context.Technicians.Count == 1
+                    ? context.Technicians[0].Id
+                    : null;
+            }
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The check-in details could not be loaded. Please try again.";
+            context = null;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void SelectTechnician(int technicianId)
+    {
+        selectedTechnicianId = technicianId;
+    }
+
+    private async Task CreateAsync()
+    {
+        if (!CanCreate || context is null || isCreating)
+        {
+            return;
+        }
+
+        isCreating = true;
+        errorMessage = null;
+
+        try
+        {
+            var repairOrder = await RepairOrderService.CreateAsync(new CreateRepairOrderRequest(
+                context.Customer.Id,
+                context.Vehicle.Id,
+                complaint,
+                requestedService,
+                mileageIn,
+                selectedTechnicianId!.Value));
+
+            Navigation.NavigateTo($"/check-in/job-card/{repairOrder.Id}?print=true");
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            errorMessage = exception.Message;
+        }
+        catch (InvalidOperationException exception)
+        {
+            errorMessage = exception.Message;
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The repair order could not be created. Please try again.";
+        }
+        finally
+        {
+            isCreating = false;
+        }
+    }
+
+    private static string OpenJobsLabel(int count) => count switch
+    {
+        0 => "No open jobs",
+        1 => "1 open job",
+        _ => $"{count} open jobs"
+    };
+
+    private static string VehicleMeta(AutoServe.Entities.Vehicle.Vehicle vehicle)
+    {
+        var description = string.Join(" ", new[] { vehicle.Make, vehicle.Model }
+            .Where(part => !string.IsNullOrWhiteSpace(part)));
+
+        return string.IsNullOrWhiteSpace(description)
+            ? vehicle.ModelYear.ToString()
+            : $"{description}, {vehicle.ModelYear}";
+    }
+
+    private static string Initials(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return "?";
+        }
+
+        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+        return parts.Length >= 2
+            ? string.Concat(parts[0][0], parts[^1][0]).ToUpperInvariant()
+            : name[..Math.Min(2, name.Length)].ToUpperInvariant();
+    }
+
+    private static string VehicleInitials(string? plateNumber)
+    {
+        if (string.IsNullOrWhiteSpace(plateNumber))
+        {
+            return "—";
+        }
+
+        var compact = plateNumber.Replace(" ", string.Empty);
+
+        return compact[..Math.Min(2, compact.Length)].ToUpperInvariant();
+    }
+}

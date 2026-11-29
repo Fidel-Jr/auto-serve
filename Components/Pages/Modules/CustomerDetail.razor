@@ -1,0 +1,293 @@
+@page "/customers/{Id:int}"
+@attribute [Authorize(Policy = Permissions.CustomersView)]
+@using AutoServe.Entities.Customer
+@using AutoServe.Entities.Vehicle
+@using AutoServe.Services.Customers
+@inject ICustomerService CustomerService
+
+<div class="cv-customer">
+    <nav class="cv-breadcrumb" aria-label="Breadcrumb">
+        <a href="/customers">Customers</a>
+        <span class="cv-crumb-sep">/</span>
+        <span class="cv-crumb-current">@(detail?.Customer.CustomerNo ?? "Customer")</span>
+    </nav>
+
+    @if (isLoading)
+    {
+        <div class="cv-card cv-loading">Loading customer...</div>
+    }
+    else if (detail is null)
+    {
+        <div class="cv-card cv-not-found">
+            <h1 class="cv-title">Customer not found</h1>
+            <p class="cv-subtitle">@(errorMessage ?? "This customer may have been removed.")</p>
+            <a class="cv-btn cv-btn-primary" href="/customers">Back to customers</a>
+        </div>
+    }
+    else
+    {
+        var customer = detail.Customer;
+        var isCompany = customer.CustomerType == CustomerType.Company;
+
+        <header class="cv-header">
+            <div class="cv-heading">
+                <div class="cv-badges">
+                    <span class="cv-type cv-type-@(isCompany ? "company" : "individual")">
+                        @(isCompany ? "Company" : "Individual")
+                    </span>
+                    <span class="cv-status cv-status-@customer.Status.ToString().ToLowerInvariant()">
+                        @customer.Status
+                    </span>
+                </div>
+                <h1 class="cv-title">@customer.Name</h1>
+                <p class="cv-subtitle">
+                    @customer.CustomerNo · @PaymentTermText(customer.PaymentTerm)
+                </p>
+            </div>
+
+            <div class="cv-header-actions">
+                <a class="cv-btn cv-btn-secondary" href="/customers">Back to list</a>
+                <a class="cv-btn cv-btn-primary" href="@($"/customers/{customer.Id}/edit")">Edit customer</a>
+            </div>
+        </header>
+
+        <div class="cv-layout">
+            <div class="cv-main">
+                <section class="cv-card">
+                    <h2 class="cv-card-title">Customer details</h2>
+
+                    <dl class="cv-details">
+                        <div class="cv-detail">
+                            <dt>Customer number</dt>
+                            <dd>@customer.CustomerNo</dd>
+                        </div>
+                        <div class="cv-detail">
+                            <dt>Customer type</dt>
+                            <dd>@(isCompany ? "Company" : "Individual")</dd>
+                        </div>
+                        <div class="cv-detail">
+                            <dt>Contact number</dt>
+                            <dd>@ValueOrDash(customer.ContactNumber)</dd>
+                        </div>
+                        <div class="cv-detail">
+                            <dt>Email</dt>
+                            <dd>@ValueOrDash(customer.Email)</dd>
+                        </div>
+                        <div class="cv-detail">
+                            <dt>Payment terms</dt>
+                            <dd>@PaymentTermText(customer.PaymentTerm)</dd>
+                        </div>
+                        <div class="cv-detail">
+                            <dt>Status</dt>
+                            <dd>@customer.Status</dd>
+                        </div>
+                        <div class="cv-detail cv-detail-wide">
+                            <dt>Address</dt>
+                            <dd>@ValueOrDash(customer.Address)</dd>
+                        </div>
+                    </dl>
+                </section>
+
+                @if (isCompany)
+                {
+                    <section class="cv-card">
+                        <h2 class="cv-card-title">Contact persons</h2>
+
+                        @if (detail.Contacts.Count == 0)
+                        {
+                            <p class="cv-empty">No contact persons recorded yet.</p>
+                        }
+                        else
+                        {
+                            <div class="cv-contacts">
+                                @foreach (var contact in detail.Contacts)
+                                {
+                                    <article class="cv-contact">
+                                        <div class="cv-contact-head">
+                                            <div>
+                                                <h3 class="cv-contact-name">@contact.FullName</h3>
+                                                <p class="cv-contact-position">
+                                                    @ValueOrDash(contact.Position)
+                                                </p>
+                                            </div>
+                                            <div class="cv-contact-badges">
+                                                @if (contact.IsPrimary)
+                                                {
+                                                    <span class="cv-chip cv-chip-primary">Primary</span>
+                                                }
+                                                @if (contact.CanApproveRepairs)
+                                                {
+                                                    <span class="cv-chip cv-chip-approve">Can approve repairs</span>
+                                                }
+                                            </div>
+                                        </div>
+
+                                        <div class="cv-contact-meta">
+                                            <span>@ValueOrDash(contact.ContactNumber)</span>
+                                            <span>@ValueOrDash(contact.Email)</span>
+                                        </div>
+                                    </article>
+                                }
+                            </div>
+                        }
+                    </section>
+                }
+
+                <section class="cv-card">
+                    <div class="cv-card-head">
+                        <h2 class="cv-card-title mb-0">Vehicles</h2>
+                        <a class="cv-link" href="/vehicles">All vehicles</a>
+                    </div>
+
+                    @if (detail.Vehicles.Count == 0)
+                    {
+                        <p class="cv-empty">No vehicles are registered to this customer yet.</p>
+                    }
+                    else
+                    {
+                        <div class="cv-table-scroll">
+                            <table class="cv-table">
+                                <thead>
+                                    <tr>
+                                        <th>Vehicle no.</th>
+                                        <th>Plate</th>
+                                        <th>Vehicle</th>
+                                        <th>Type</th>
+                                        <th>Mileage</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var vehicle in detail.Vehicles)
+                                    {
+                                        <tr>
+                                            <td class="cv-strong">@vehicle.VehicleNo</td>
+                                            <td>@vehicle.PlateNumber</td>
+                                            <td>
+                                                <span class="cv-strong">@vehicle.Make @vehicle.Model</span>
+                                                <span class="cv-muted">@VehicleMeta(vehicle)</span>
+                                            </td>
+                                            <td>@vehicle.VehicleType</td>
+                                            <td>@vehicle.CurrentMileage.ToString("N0") km</td>
+                                            <td>
+                                                <span class="cv-status cv-status-@vehicle.Status.ToString().ToLowerInvariant()">
+                                                    @vehicle.Status
+                                                </span>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </section>
+
+                @if (!string.IsNullOrWhiteSpace(customer.Note))
+                {
+                    <section class="cv-card">
+                        <h2 class="cv-card-title">Notes</h2>
+                        <p class="cv-note">@customer.Note</p>
+                    </section>
+                }
+            </div>
+
+            <aside class="cv-side">
+                <section class="cv-card">
+                    <h2 class="cv-card-title">Summary</h2>
+
+                    <dl class="cv-summary">
+                        <div class="cv-summary-row">
+                            <dt>Customer number</dt>
+                            <dd>@customer.CustomerNo</dd>
+                        </div>
+                        <div class="cv-summary-row">
+                            <dt>Type</dt>
+                            <dd>@(isCompany ? "Company" : "Individual")</dd>
+                        </div>
+                        <div class="cv-summary-row">
+                            <dt>Vehicles</dt>
+                            <dd>@detail.Vehicles.Count</dd>
+                        </div>
+                        <div class="cv-summary-row">
+                            <dt>Contact persons</dt>
+                            <dd>@detail.Contacts.Count</dd>
+                        </div>
+                        <div class="cv-summary-row">
+                            <dt>Created</dt>
+                            <dd>@FormatDate(customer.CreatedAt)</dd>
+                        </div>
+                        <div class="cv-summary-row">
+                            <dt>Last updated</dt>
+                            <dd>@FormatDate(customer.UpdatedAt)</dd>
+                        </div>
+                    </dl>
+                </section>
+
+                <section class="cv-next">
+                    <h2 class="cv-next-title">Quick actions</h2>
+                    <div class="cv-quick">
+                        <a class="cv-btn cv-btn-secondary" href="@($"/customers/{customer.Id}/edit")">Edit customer</a>
+                        <a class="cv-btn cv-btn-secondary" href="/vehicles/new">Add a vehicle</a>
+                        <a class="cv-btn cv-btn-secondary" href="/customers">Back to customers</a>
+                    </div>
+                </section>
+            </aside>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private CustomerProfile? detail;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Id <= 0)
+        {
+            isLoading = false;
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            detail = await CustomerService.GetDetailAsync(Id);
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The customer could not be loaded. Please try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static string PaymentTermText(PaymentTerms paymentTerm) => paymentTerm switch
+    {
+        PaymentTerms.CompanyAccount => "Company account",
+        _ => "Pays after service"
+    };
+
+    private static string ValueOrDash(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "—" : value;
+
+    private static string VehicleMeta(Vehicle vehicle) =>
+        string.IsNullOrWhiteSpace(vehicle.Color)
+            ? vehicle.ModelYear.ToString()
+            : $"{vehicle.ModelYear} · {vehicle.Color}";
+
+    private static string FormatDate(DateTime value) =>
+        value.ToLocalTime().ToString("MMM d, yyyy");
+}

@@ -1,0 +1,302 @@
+@page "/technicians"
+@attribute [Authorize(Policy = Permissions.TechnicianProfilesView)]
+@using System
+@using AutoServe.Entities.Technician
+@using AutoServe.Services.Technicians
+@inject ITechnicianService TechnicianService
+
+<div class="tl-technicians">
+    <header class="tl-header">
+        <div>
+            <h1 class="tl-title">Technicians</h1>
+            <p class="tl-subtitle">Profiles used to assign technicians to repair orders and track availability.</p>
+        </div>
+
+        <a class="tl-btn tl-btn-primary tl-add" href="/technicians/new">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+            </svg>
+            Add technician
+        </a>
+    </header>
+
+    <div class="tl-stats">
+        <section class="tl-stat">
+            <span class="tl-stat-label">Total technicians</span>
+            <strong class="tl-stat-value">@stats.Total</strong>
+        </section>
+        <section class="tl-stat">
+            <span class="tl-stat-label">Available</span>
+            <strong class="tl-stat-value">@stats.Available</strong>
+        </section>
+        <section class="tl-stat">
+            <span class="tl-stat-label">On leave</span>
+            <strong class="tl-stat-value">@stats.OnLeave</strong>
+        </section>
+        <section class="tl-stat">
+            <span class="tl-stat-label">Inactive</span>
+            <strong class="tl-stat-value">@stats.Inactive</strong>
+        </section>
+    </div>
+
+    <section class="tl-card">
+        <div class="tl-filters">
+            <div class="tl-filter tl-filter-search">
+                <label class="tl-label" for="technicianSearch">Search</label>
+                <div class="tl-search">
+                    <svg class="tl-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5" />
+                        <path d="M15.8 15.8 21 21" />
+                    </svg>
+                    <input id="technicianSearch" class="tl-input tl-search-input" type="search"
+                           placeholder="Name, technician number, contact or specialization"
+                           @bind="search" @bind:event="oninput" @bind:after="ResetAndLoadAsync" />
+                </div>
+            </div>
+
+            <div class="tl-filter">
+                <label class="tl-label" for="branchFilter">Branch</label>
+                <select id="branchFilter" class="tl-input tl-select"
+                        @bind="branchFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="">All branches</option>
+                    @foreach (var branch in branches)
+                    {
+                        <option value="@branch.Id">@branch.Label</option>
+                    }
+                </select>
+            </div>
+
+            <div class="tl-filter">
+                <label class="tl-label" for="statusFilter">Status</label>
+                <select id="statusFilter" class="tl-input tl-select"
+                        @bind="statusFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="">All</option>
+                    <option value="@TechnicianStatus.Active">Available</option>
+                    <option value="@TechnicianStatus.OnLeave">On leave</option>
+                    <option value="@TechnicianStatus.Inactive">Inactive</option>
+                </select>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="tl-error" role="alert">@errorMessage</div>
+        }
+
+        <div class="tl-table-scroll">
+            <table class="tl-table">
+                <thead>
+                    <tr>
+                        <th>Number</th>
+                        <th>Name</th>
+                        <th>Contact number</th>
+                        <th>Branch</th>
+                        <th>Date hired</th>
+                        <th>Status</th>
+                        <th class="tl-actions-col"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (isLoading)
+                    {
+                        <tr>
+                            <td colspan="7" class="tl-empty" role="status">
+                                <span class="tl-loading">
+                                    <span class="tl-spinner" aria-hidden="true"></span>
+                                    <span>Loading technicians...</span>
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                    else if (result is null || result.Items.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="7" class="tl-empty">
+                                @(string.IsNullOrWhiteSpace(search) && string.IsNullOrEmpty(branchFilter)
+                                    && string.IsNullOrEmpty(statusFilter)
+                                    ? "No technicians yet. Use Add technician to create the first profile."
+                                    : "No technicians match your filters.")
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var technician in result.Items)
+                        {
+                            <tr>
+                                <td class="tl-number">@technician.TechnicianNo</td>
+                                <td>
+                                    <span class="tl-name">@technician.FirstName @technician.LastName</span>
+                                    <span class="tl-meta">@Specialization(technician)</span>
+                                </td>
+                                <td class="tl-contact">@ValueOrDash(technician.ContactNumber)</td>
+                                <td class="tl-branch">@(technician.Branch?.Name ?? "—")</td>
+                                <td class="tl-date">@FormatDate(technician.DateHired)</td>
+                                <td>
+                                    <span class="tl-status tl-status-@technician.Status.ToString().ToLowerInvariant()">
+                                        @StatusText(technician.Status)
+                                    </span>
+                                </td>
+                                <td class="tl-row-actions">
+                                    <a class="tl-btn tl-btn-secondary tl-btn-sm"
+                                       href="@($"/technicians/{technician.Id}")">View</a>
+                                    <a class="tl-btn tl-btn-secondary tl-btn-sm"
+                                       href="@($"/technicians/{technician.Id}/edit")">Edit</a>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="tl-footer">
+            <span class="tl-showing">
+                Showing @StartItem to @EndItem of @(result?.TotalCount ?? 0) technicians
+            </span>
+
+            <div class="tl-pager">
+                <button type="button" class="tl-btn tl-btn-secondary tl-btn-sm"
+                        disabled="@(result is null || page <= 1 || isLoading)"
+                        @onclick="() => ChangePageAsync(-1)">
+                    Previous
+                </button>
+                <button type="button" class="tl-btn tl-btn-secondary tl-btn-sm"
+                        disabled="@(result is null || page >= TotalPages || isLoading)"
+                        @onclick="() => ChangePageAsync(1)">
+                    Next
+                </button>
+            </div>
+        </div>
+    </section>
+</div>
+
+@code {
+    private const int PageSize = 10;
+
+    private TechnicianListStats stats = new(0, 0, 0, 0);
+    private TechnicianPage? result;
+    private IReadOnlyList<BranchOption> branches = Array.Empty<BranchOption>();
+    private string search = string.Empty;
+    private string branchFilter = string.Empty;
+    private string statusFilter = string.Empty;
+    private int page = 1;
+    private bool isLoading = true;
+    private string? errorMessage;
+    private int loadVersion;
+
+    private int StartItem => result is null || result.TotalCount == 0
+        ? 0
+        : ((page - 1) * PageSize) + 1;
+
+    private int EndItem => result is null
+        ? 0
+        : Math.Min(page * PageSize, result.TotalCount);
+
+    private int TotalPages => result is null || result.TotalCount == 0
+        ? 1
+        : (int)Math.Ceiling(result.TotalCount / (double)PageSize);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            stats = await TechnicianService.GetStatsAsync();
+            branches = await TechnicianService.GetBranchOptionsAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task ResetAndLoadAsync()
+    {
+        page = 1;
+        await LoadAsync();
+    }
+
+    private async Task ChangePageAsync(int delta)
+    {
+        var target = page + delta;
+
+        if (target < 1 || target > TotalPages)
+        {
+            return;
+        }
+
+        page = target;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var version = ++loadVersion;
+
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var filter = new TechnicianListFilter(
+                search,
+                ParseEnum<TechnicianStatus>(statusFilter),
+                int.TryParse(branchFilter, out var branchId) ? branchId : null,
+                page,
+                PageSize);
+
+            var loaded = await TechnicianService.GetPageAsync(filter);
+
+            if (version != loadVersion)
+            {
+                return;
+            }
+
+            result = loaded;
+        }
+        catch (Exception exception)
+        {
+            if (version != loadVersion)
+            {
+                return;
+            }
+
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "Technicians could not be loaded. Please try again.";
+        }
+        finally
+        {
+            if (version == loadVersion)
+            {
+                isLoading = false;
+            }
+        }
+    }
+
+    private static TEnum? ParseEnum<TEnum>(string? value) where TEnum : struct, Enum =>
+        Enum.TryParse<TEnum>(value, ignoreCase: true, out var parsed) ? parsed : null;
+
+    private static string StatusText(TechnicianStatus status) => status switch
+    {
+        TechnicianStatus.Active => "Available",
+        TechnicianStatus.OnLeave => "On leave",
+        _ => "Inactive"
+    };
+
+    private static string Specialization(Technician technician) =>
+        string.IsNullOrWhiteSpace(technician.Specialization)
+            ? "General mechanic"
+            : technician.Specialization;
+
+    private static string ValueOrDash(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "—" : value;
+
+    private static string FormatDate(DateOnly value) =>
+        value.Year < 1900 ? "—" : value.ToString("MMM d, yyyy");
+}
