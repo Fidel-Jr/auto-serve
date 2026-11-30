@@ -1,253 +1,185 @@
 @page "/repair-orders/{Id:int}/job-card"
-@page "/check-in/job-card/{Id:int}"
 @attribute [Authorize(Policy = Permissions.RepairOrdersView)]
-@using System.Globalization
+@using AutoServe.Entities.RepairOrder
 @using AutoServe.Services.RepairOrders
 @inject IRepairOrderService RepairOrderService
+@inject IStatusWorkflowService StatusWorkflowService
 @inject IJobCardPdfService JobCardPdfService
 @inject IJSRuntime JS
+@inject NavigationManager Navigation
 
 <div class="jc-page">
-    <header class="jc-page-header jc-no-print">
+    <header class="jc-page-header">
         <nav class="jc-breadcrumb" aria-label="Breadcrumb">
-            <a href="/check-in">Check-in</a>
-            <span class="jc-crumb-sep">/</span>
-            <span class="jc-crumb-current">Print job card</span>
+            <a href="/repair-orders">Repair orders</a><span class="jc-crumb-sep">/</span><span>@(showEncoder ? "Encode job card" : "Print job card")</span>
         </nav>
-        <h1 class="jc-page-title">Check-in</h1>
-        <p class="jc-page-subtitle">
-            The repair order is ready. Print the job card and hand it to the technician.
-        </p>
+        <div class="jc-header-row">
+            <div>
+                <h1 class="jc-page-title">@(showEncoder ? "Encode paper job card" : "Print job card")</h1>
+                <p class="jc-page-subtitle">@(showEncoder ? "Record the technician's findings, requested work, and parts for estimate preparation." : "Print the paper job card and give it to the technician for inspection.")</p>
+            </div>
+            @if (jobCard is not null)
+            {
+                <span class="jc-status-chip">@jobCard.StatusText</span>
+            }
+        </div>
     </header>
-
-    <ol class="jc-steps jc-no-print" aria-label="Check-in steps">
-        <li class="jc-step is-done">
-            <span class="jc-step-number">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15"
-                     fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"
-                     stroke-linejoin="round" aria-hidden="true">
-                    <path d="M5 12.5l4.2 4.2L19 7" />
-                </svg>
-            </span>
-            <span class="jc-step-label">Find customer and vehicle</span>
-        </li>
-        <li class="jc-step is-done">
-            <span class="jc-step-number">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15"
-                     fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"
-                     stroke-linejoin="round" aria-hidden="true">
-                    <path d="M5 12.5l4.2 4.2L19 7" />
-                </svg>
-            </span>
-            <span class="jc-step-label">Complaint and mileage</span>
-        </li>
-        <li class="jc-step is-current">
-            <span class="jc-step-number">3</span>
-            <span class="jc-step-label">Print job card</span>
-        </li>
-    </ol>
 
     @if (isLoading)
     {
-        <section class="jc-card jc-state" role="status">
-            <span class="jc-spinner jc-spinner-dark" aria-hidden="true"></span>
-            <span>Loading job card...</span>
-        </section>
+        <section class="jc-card jc-state" role="status"><span class="jc-spinner jc-spinner-dark"></span>Loading job card...</section>
     }
     else if (jobCard is null)
     {
         <section class="jc-card jc-state">
             <h2 class="jc-state-title">Job card not found</h2>
-            <p>@(errorMessage ?? "This repair order may have been removed.")</p>
-            <a class="jc-btn jc-btn-outline" href="/check-in">Back to check-in</a>
+            <p>@(errorMessage ?? "This repair order may have been removed or belongs to another branch.")</p>
+            <a class="jc-btn jc-btn-outline" href="/repair-orders">Back to repair orders</a>
         </section>
     }
-    else
+    else if (!showEncoder)
     {
-        <section class="jc-success jc-no-print">
-            <span class="jc-success-icon" aria-hidden="true">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20"
-                     fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"
-                     stroke-linejoin="round">
-                    <path d="M5 12.5l4.2 4.2L19 7" />
-                </svg>
-            </span>
-            <div class="jc-success-body">
-                <h2 class="jc-success-title">Repair order @jobCard.RepairOrder.RoNumber created</h2>
-                <p class="jc-success-line">
-                    @jobCard.CustomerName · @jobCard.PlateNumber @jobCard.VehicleDescription ·
-                    assigned to @jobCard.TechnicianName
-                </p>
-            </div>
-            <span class="jc-status-chip">@jobCard.StatusText</span>
-        </section>
-
-        <div class="jc-layout">
-            <article class="jc-sheet" id="job-card-sheet">
-                <header class="jc-sheet-header">
-                    <div class="jc-brand">
-                        <span class="jc-brand-name"><span class="jc-brand-auto">Auto</span><span class="jc-brand-serve">Serve</span></span>
-                        <span class="jc-brand-sub">JOB CARD · @jobCard.BranchName.ToUpperInvariant()</span>
+        <div class="jc-print-layout">
+            <article class="jc-print-sheet" id="job-card-sheet">
+                <header class="jc-print-sheet-header">
+                    <div>
+                        <strong class="jc-print-brand"><span>Auto</span>Serve</strong>
+                        <span class="jc-print-caption">JOB CARD · @jobCard.BranchName.ToUpperInvariant()</span>
                     </div>
-                    <div class="jc-ro-block">
-                        <span class="jc-ro-label">RO number</span>
-                        <strong class="jc-ro-number">@jobCard.RepairOrder.RoNumber</strong>
-                        <span class="jc-ro-date">
-                            @jobCard.RepairOrder.CreatedAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt")
-                        </span>
-                    </div>
+                    <div class="jc-print-ro"><span>RO number</span><strong>@jobCard.RepairOrder.RoNumber</strong><small>@jobCard.RepairOrder.CreatedAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt")</small></div>
                 </header>
 
-                <section class="jc-section">
-                    <h2 class="jc-section-title">Check-in details</h2>
-                    <div class="jc-grid jc-grid-three">
-                        <div class="jc-detail">
-                            <span class="jc-detail-label">Customer</span>
-                            <span class="jc-detail-value">@jobCard.CustomerName</span>
-                            <span class="jc-detail-meta">
-                                @jobCard.CustomerNo · @ValueOrDash(jobCard.CustomerContact)
-                            </span>
-                        </div>
-                        <div class="jc-detail">
-                            <span class="jc-detail-label">Vehicle</span>
-                            <span class="jc-detail-value">@jobCard.PlateNumber</span>
-                            <span class="jc-detail-meta">@VehicleSummary(jobCard)</span>
-                        </div>
-                        <div class="jc-detail">
-                            <span class="jc-detail-label">Mileage in</span>
-                            <span class="jc-detail-value">
-                                @jobCard.RepairOrder.MileageIn.ToString("N0", CultureInfo.InvariantCulture) km
-                            </span>
-                        </div>
-                    </div>
-                    <div class="jc-grid">
-                        <div class="jc-detail">
-                            <span class="jc-detail-label">Vehicle number</span>
-                            <span class="jc-detail-value">@jobCard.VehicleNo</span>
-                        </div>
-                        <div class="jc-detail">
-                            <span class="jc-detail-label">Color</span>
-                            <span class="jc-detail-value">@ValueOrDash(jobCard.VehicleColor)</span>
-                        </div>
-                        <div class="jc-detail">
-                            <span class="jc-detail-label">Chassis number</span>
-                            <span class="jc-detail-value">@ValueOrDash(jobCard.ChassisNumber)</span>
-                        </div>
-                        <div class="jc-detail">
-                            <span class="jc-detail-label">Created by</span>
-                            <span class="jc-detail-value">@jobCard.CreatedByName</span>
-                        </div>
-                    </div>
-                    <div class="jc-extra-fields">
-                        <div class="jc-extra-field">
-                            <span class="jc-detail-label">Technician</span>
-                            <span class="jc-detail-value">
-                                @jobCard.TechnicianName (@jobCard.TechnicianNo)
-                            </span>
-                        </div>
-                        <div class="jc-extra-field">
-                            <span class="jc-detail-label">Requested service</span>
-                            <span class="jc-detail-value">
-                                @ValueOrDash(jobCard.RepairOrder.RequestedService)
-                            </span>
-                        </div>
+                <section class="jc-print-section">
+                    <h2>Check-in details</h2>
+                    <div class="jc-print-grid">
+                        <div><span>Customer</span><strong>@jobCard.CustomerName</strong><small>@jobCard.CustomerNo · @jobCard.CustomerContact</small></div>
+                        <div><span>Vehicle</span><strong>@jobCard.PlateNumber</strong><small>@jobCard.VehicleDescription · @jobCard.VehicleNo</small></div>
+                        <div><span>Mileage in</span><strong>@jobCard.RepairOrder.MileageIn.ToString("N0") km</strong></div>
+                        <div><span>Technician</span><strong>@jobCard.TechnicianName</strong><small>@jobCard.TechnicianNo</small></div>
                     </div>
                 </section>
-
-                <section class="jc-section">
-                    <h2 class="jc-section-title">Customer complaint</h2>
-                    <p class="jc-complaint">@jobCard.RepairOrder.Complaint</p>
-                </section>
-
-                <section class="jc-section jc-write-section">
-                    <h2 class="jc-section-title">Diagnosis / findings</h2>
-                    <div class="jc-lines jc-lines-four">
-                        <span></span><span></span><span></span><span></span>
-                    </div>
-                </section>
-
-                <section class="jc-section jc-write-section">
-                    <h2 class="jc-section-title">Services to perform</h2>
-                    <div class="jc-lines jc-lines-four">
-                        <span></span><span></span><span></span><span></span>
-                    </div>
-                </section>
-
-                <section class="jc-section jc-write-section">
-                    <h2 class="jc-section-title">Parts needed (name and quantity)</h2>
-                    <div class="jc-lines jc-lines-four">
-                        <span></span><span></span><span></span><span></span>
-                    </div>
-                </section>
-
-                <footer class="jc-signatures">
-                    <div class="jc-signature">
-                        <span class="jc-signature-line"></span>
-                        <span class="jc-signature-label">Hours spent</span>
-                    </div>
-                    <div class="jc-signature">
-                        <span class="jc-signature-line"></span>
-                        <span class="jc-signature-label">Date and time of inspection</span>
-                    </div>
-                    <div class="jc-signature">
-                        <span class="jc-signature-line"></span>
-                        <span class="jc-signature-label">Technician signature</span>
-                    </div>
-                </footer>
+                <section class="jc-print-section"><h2>Customer complaint</h2><p>@jobCard.RepairOrder.Complaint</p></section>
+                <section class="jc-print-section jc-print-write"><h2>Diagnosis / findings</h2><div class="jc-print-lines"><span></span><span></span><span></span><span></span></div></section>
+                <section class="jc-print-section jc-print-write"><h2>Services to perform</h2><div class="jc-print-lines"><span></span><span></span><span></span><span></span></div></section>
+                <section class="jc-print-section jc-print-write"><h2>Parts needed (name and quantity)</h2><div class="jc-print-lines"><span></span><span></span><span></span><span></span></div></section>
+                <footer class="jc-print-signatures"><span>Hours spent</span><span>Date and time of inspection</span><span>Technician signature</span></footer>
             </article>
 
             <aside class="jc-next jc-no-print">
                 <section class="jc-panel">
-                    <h2 class="jc-panel-title">What next</h2>
+                    <h2 class="jc-panel-title">Print first</h2>
+                    <p class="jc-panel-copy">Print this blank job card and hand it to <strong>@jobCard.TechnicianName</strong>. The technician fills it in and returns it to an authorized user for encoding.</p>
+                    <button type="button" class="jc-btn jc-btn-primary jc-btn-block" @onclick="PrintAsync">@(hasPrinted ? "Print again" : "Print job card")</button>
+                    @if (printMessage is not null) { <div class="jc-print-message" role="status">@printMessage</div> }
+                    <button type="button" class="jc-btn jc-btn-outline jc-btn-block" disabled="@isDownloading" @onclick="DownloadPdfAsync">@(isDownloading ? "Preparing PDF..." : "Download PDF")</button>
+                    <AuthorizeView Policy="@Permissions.RepairOrdersRecordWork">
+                        <Authorized>
+                            <button type="button" class="jc-btn jc-btn-outline jc-btn-block" disabled="@(!CanEncode)" @onclick="BeginEncodingAsync">Encode returned job card</button>
+                        </Authorized>
+                        <NotAuthorized>
+                            <p class="jc-permission-note">A user with encoding permission must return here after the technician completes the card.</p>
+                        </NotAuthorized>
+                    </AuthorizeView>
+                    <a class="jc-btn jc-btn-outline jc-btn-block" href="/repair-orders">Back to repair orders</a>
+                </section>
+            </aside>
+        </div>
+    }
+    else if (context is null)
+    {
+        <section class="jc-card jc-state" role="status"><span class="jc-spinner jc-spinner-dark"></span>Loading catalog and encoding form...</section>
+    }
+    else
+    {
+        <div class="jc-layout">
+            <main>
+                <section class="jc-card jc-summary">
+                    <div class="jc-summary-main">
+                        <span class="jc-eyebrow">Repair order</span>
+                        <strong class="jc-ro-number">@context.JobCard.RepairOrder.RoNumber</strong>
+                        <span class="jc-summary-meta">@context.JobCard.CustomerName · @context.JobCard.PlateNumber · @context.JobCard.VehicleDescription</span>
+                    </div>
+                    <div class="jc-summary-detail"><span>Mileage in</span><strong>@context.JobCard.RepairOrder.MileageIn.ToString("N0") km</strong></div>
+                    <div class="jc-summary-detail"><span>Technician</span><strong>@context.JobCard.TechnicianName</strong></div>
+                </section>
 
-                    <button type="button" class="jc-btn jc-btn-primary jc-btn-block" @onclick="PrintAsync">
-                        @(hasPrinted ? "Print again" : "Print job card")
-                    </button>
+                @if (!string.IsNullOrWhiteSpace(errorMessage))
+                {
+                    <div class="jc-error" role="alert">@errorMessage</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(successMessage))
+                {
+                    <div class="jc-success" role="status">@successMessage</div>
+                }
 
-                    @if (printMessage is not null)
+                <section class="jc-card jc-form-card">
+                    <div class="jc-section-heading"><span class="jc-section-number">1</span><div><h2>Diagnosis</h2><p>Transcribe what the technician wrote on the paper job card.</p></div></div>
+                    <div class="jc-field">
+                        <label class="jc-label" for="findings">Findings <span class="jc-required">*</span></label>
+                        <textarea id="findings" class="jc-input jc-textarea" rows="6" maxlength="1000" @bind="findings" @bind:event="oninput" placeholder="Describe the vehicle condition and diagnosed concerns."></textarea>
+                        <span class="jc-help">@findings.Length / 1000</span>
+                    </div>
+                    <div class="jc-form-grid">
+                        <div class="jc-field"><label class="jc-label" for="notes">Note <span class="jc-optional">(optional)</span></label><textarea id="notes" class="jc-input jc-textarea" rows="3" maxlength="500" @bind="notes" @bind:event="oninput" placeholder="Additional remarks from the paper job card."></textarea></div>
+                        <div class="jc-field"><label class="jc-label" for="diagnosedAt">Diagnosed at <span class="jc-optional">(optional)</span></label><input id="diagnosedAt" class="jc-input" type="datetime-local" @bind="diagnosedAt" /><span class="jc-help">Encoded by: signed-in user</span></div>
+                    </div>
+                </section>
+
+                <section class="jc-card jc-form-card">
+                    <div class="jc-section-heading"><span class="jc-section-number">2</span><div><h2>Services</h2><p>Choose catalog services or add a custom service. Prices are added during estimate preparation.</p></div><button class="jc-btn jc-btn-outline jc-btn-small" type="button" @onclick="AddLabor">+ Add service</button></div>
+                    @if (laborLines.Count == 0) { <div class="jc-empty">No services added yet.</div> }
+                    @foreach (var line in laborLines)
                     {
-                        <div class="jc-print-message" role="status">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16"
-                                 fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"
-                                 stroke-linejoin="round" aria-hidden="true">
-                                <path d="M5 12.5l4.2 4.2L19 7" />
-                            </svg>
-                            <span>@printMessage</span>
+                        <div class="jc-line-row">
+                            <div class="jc-line-main">
+                                <label class="jc-check"><input type="checkbox" @bind="line.IsCustom" /><span>Custom service</span></label>
+                                @if (line.IsCustom)
+                                {
+                                    <input class="jc-input" type="text" maxlength="255" placeholder="Service description" @bind="line.Description" />
+                                }
+                                else
+                                {
+                                    <select class="jc-input" @bind="line.ServiceId"><option value="">Select a catalog service</option>@foreach (var option in context.Services) { <option value="@option.Service.Id">@option.Service.Name (@option.Service.StandardHours.ToString("0.##") h)</option> }</select>
+                                }
+                            </div>
+                            <div class="jc-hours"><label class="jc-label">Estimated hours</label><input class="jc-input" type="number" min="0.01" max="999.99" step="0.01" @bind="line.EstimatedHours" /></div>
+                            <button class="jc-icon-btn" type="button" title="Remove service" @onclick="() => RemoveLabor(line)">×</button>
                         </div>
                     }
+                </section>
 
-                    <button type="button" class="jc-btn jc-btn-outline jc-btn-block"
-                            disabled="@isDownloading" @onclick="DownloadPdfAsync">
-                        @if (isDownloading)
-                        {
-                            <span class="jc-spinner jc-spinner-dark jc-spinner-small" aria-hidden="true"></span>
-                            <span>Preparing PDF...</span>
-                        }
-                        else
-                        {
-                            <span>Download PDF</span>
-                        }
-                    </button>
-
-                    <a class="jc-btn jc-btn-outline jc-btn-block" href="/repair-orders">Open repair order</a>
-                    <a class="jc-btn jc-btn-outline jc-btn-block" href="/check-in">Start another check-in</a>
-
-                    @if (!string.IsNullOrWhiteSpace(errorMessage))
+                <section class="jc-card jc-form-card">
+                    <div class="jc-section-heading"><span class="jc-section-number">3</span><div><h2>Parts</h2><p>Pick from the branch catalog or record a special-order part with no price yet.</p></div><button class="jc-btn jc-btn-outline jc-btn-small" type="button" @onclick="AddPart">+ Add part</button></div>
+                    @if (partLines.Count == 0) { <div class="jc-empty">No parts added yet.</div> }
+                    @foreach (var line in partLines)
                     {
-                        <div class="jc-error" role="alert">@errorMessage</div>
+                        <div class="jc-line-row">
+                            <div class="jc-line-main">
+                                <label class="jc-check"><input type="checkbox" @bind="line.IsSpecialOrder" /><span>Special order</span></label>
+                                @if (line.IsSpecialOrder)
+                                {
+                                    <input class="jc-input" type="text" maxlength="255" placeholder="Part description" @bind="line.Description" />
+                                    <span class="jc-price-note">Price to be added</span>
+                                }
+                                else
+                                {
+                                    <select class="jc-input" @bind="line.PartId"><option value="">Select a catalog part</option>@foreach (var option in context.Parts) { <option value="@option.Part.Id">@option.Part.PartNo · @option.Part.Name · Stock @option.QuantityOnHand</option> }</select>
+                                    @if (line.PartId is not null && context.Parts.FirstOrDefault(p => p.Part.Id == line.PartId) is { } selected) { <span class="jc-stock">Branch stock: @selected.QuantityOnHand on hand</span> }
+                                }
+                            </div>
+                            <div class="jc-quantity"><label class="jc-label">Quantity</label><input class="jc-input" type="number" min="1" @bind="line.Quantity" /></div>
+                            <button class="jc-icon-btn" type="button" title="Remove part" @onclick="() => RemovePart(line)">×</button>
+                        </div>
                     }
+                </section>
+            </main>
 
-                    <div class="jc-next-divider"></div>
-
-                    <h3 class="jc-panel-subtitle">After printing</h3>
-                    <ol class="jc-instructions">
-                        <li>Give the job card to @jobCard.TechnicianName for the inspection.</li>
-                        <li>
-                            When the card comes back, encode the findings, services, parts and hours in the
-                            repair order.
-                        </li>
-                        <li>Price and send the estimate to the customer.</li>
-                    </ol>
+            <aside class="jc-next">
+                <section class="jc-panel">
+                    <h2 class="jc-panel-title">Submit for estimate</h2>
+                    <p class="jc-panel-copy">This saves the encoded job card and moves <strong>@context.JobCard.RepairOrder.RoNumber</strong> to Awaiting Estimate Approval. Prices remain blank until the estimate is prepared.</p>
+                    <button class="jc-btn jc-btn-primary jc-btn-block" type="button" disabled="@isSaving" @onclick="SubmitAsync">@(isSaving ? "Submitting..." : "Submit for estimate")</button>
+                    <a class="jc-btn jc-btn-outline jc-btn-block" href="/repair-orders">Cancel</a>
                 </section>
             </aside>
         </div>
@@ -255,24 +187,32 @@
 </div>
 
 @code {
-    [Parameter]
-    public int Id { get; set; }
-
-    [SupplyParameterFromQuery(Name = "print")]
-    public bool? Print { get; set; }
-
+    [Parameter] public int Id { get; set; }
+    [SupplyParameterFromQuery(Name = "print")] public bool? Print { get; set; }
     private RepairOrderJobCard? jobCard;
+    private JobCardEncodingContext? context;
+    private readonly List<LaborDraft> laborLines = new();
+    private readonly List<PartDraft> partLines = new();
+    private string findings = string.Empty;
+    private string? notes;
+    private DateTime diagnosedAt = DateTime.Now;
     private bool isLoading = true;
+    private bool isSaving;
     private bool isDownloading;
     private bool hasPrinted;
-    private string? printMessage;
+    private bool showEncoder;
     private string? errorMessage;
+    private string? printMessage;
+    private string? successMessage;
+
+    private bool CanEncode => hasPrinted ||
+        (jobCard is not null &&
+         (RepairOrderStatus)jobCard.RepairOrder.Status == RepairOrderStatus.Diagnosing);
 
     protected override async Task OnParametersSetAsync()
     {
         isLoading = true;
         errorMessage = null;
-
         try
         {
             jobCard = await RepairOrderService.GetJobCardAsync(Id);
@@ -307,6 +247,20 @@
         }
 
         await JS.InvokeVoidAsync("autoServePrint");
+
+        // Persist the print-first milestone so a later component instance can
+        // enable encoding after the technician returns the completed card.
+        if ((RepairOrderStatus)jobCard.RepairOrder.Status == RepairOrderStatus.PendingInspection)
+        {
+            await StatusWorkflowService.ChangeStatusAsync(
+                new ChangeRepairOrderStatusRequest(
+                    Id,
+                    RepairOrderStatus.Diagnosing,
+                    "Job card printed and handed to the technician."));
+
+            jobCard = await RepairOrderService.GetJobCardAsync(Id) ?? jobCard;
+        }
+
         hasPrinted = true;
         printMessage = "Job card sent to the printer.";
         StateHasChanged();
@@ -325,14 +279,11 @@
         try
         {
             var bytes = JobCardPdfService.Generate(jobCard);
-            var base64 = Convert.ToBase64String(bytes);
-            var fileName = $"{SanitizeFileName(jobCard.RepairOrder.RoNumber)}-job-card.pdf";
-
             await JS.InvokeVoidAsync(
                 "autoServeDownloadFile",
-                fileName,
+                $"{SanitizeFileName(jobCard.RepairOrder.RoNumber)}-job-card.pdf",
                 "application/pdf",
-                base64);
+                Convert.ToBase64String(bytes));
         }
         catch (Exception exception)
         {
@@ -345,30 +296,81 @@
         }
     }
 
-    private static string VehicleSummary(RepairOrderJobCard card)
+    private async Task BeginEncodingAsync()
     {
-        var parts = new List<string>();
-
-        if (!string.IsNullOrWhiteSpace(card.VehicleDescription))
+        if (!CanEncode)
         {
-            parts.Add(card.VehicleDescription);
+            return;
         }
 
-        if (card.ModelYear > 0)
+        isLoading = true;
+        errorMessage = null;
+        context = await RepairOrderService.GetJobCardEncodingAsync(Id);
+        if (context is not null)
         {
-            parts.Add(card.ModelYear.ToString(CultureInfo.InvariantCulture));
+            findings = context.Diagnosis?.Findings ?? string.Empty;
+            notes = context.Diagnosis?.Notes;
+            diagnosedAt = context.Diagnosis?.DiagnosedAt?.ToLocalTime() ?? DateTime.Now;
+            laborLines.Clear();
+            laborLines.AddRange(context.LaborLines.Select(line => new LaborDraft
+            {
+                ServiceId = line.ServiceId,
+                Description = line.Description,
+                IsCustom = line.IsCustom,
+                EstimatedHours = line.EstimatedHours
+            }));
+            partLines.Clear();
+            partLines.AddRange(context.PartLines.Select(line => new PartDraft
+            {
+                PartId = line.PartId,
+                Description = line.Description,
+                IsSpecialOrder = line.IsSpecialOrder,
+                Quantity = line.Quantity
+            }));
         }
 
-        if (!string.IsNullOrWhiteSpace(card.VehicleColor))
-        {
-            parts.Add(card.VehicleColor);
-        }
-
-        return parts.Count == 0 ? "—" : string.Join(", ", parts);
+        showEncoder = true;
+        isLoading = false;
     }
 
-    private static string ValueOrDash(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? "—" : value;
+    private void AddLabor() => laborLines.Add(new LaborDraft());
+    private void RemoveLabor(LaborDraft line) => laborLines.Remove(line);
+    private void AddPart() => partLines.Add(new PartDraft());
+    private void RemovePart(PartDraft line) => partLines.Remove(line);
+
+    private async Task SubmitAsync()
+    {
+        if (context == null) return;
+        isSaving = true;
+        errorMessage = null;
+        successMessage = null;
+        try
+        {
+            await RepairOrderService.EncodeJobCardAsync(new EncodeJobCardRequest(
+                Id,
+                findings,
+                notes,
+                diagnosedAt.ToUniversalTime(),
+                laborLines.Select(line => new JobCardLaborInput(line.IsCustom ? null : line.ServiceId, line.Description, line.IsCustom, line.EstimatedHours)).ToList(),
+                partLines.Select(line => new JobCardPartInput(line.IsSpecialOrder ? null : line.PartId, line.Description, line.IsSpecialOrder, line.Quantity)).ToList()));
+
+            var status = (RepairOrderStatus)context.JobCard.RepairOrder.Status;
+            if (status == RepairOrderStatus.PendingInspection)
+            {
+                await StatusWorkflowService.ChangeStatusAsync(new ChangeRepairOrderStatusRequest(Id, RepairOrderStatus.Diagnosing, "Job card encoding started."));
+            }
+            await StatusWorkflowService.ChangeStatusAsync(new ChangeRepairOrderStatusRequest(Id, RepairOrderStatus.AwaitingEstimateApproval, "Job card encoded and submitted for estimate."));
+            Navigation.NavigateTo("/repair-orders");
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
 
     private static string SanitizeFileName(string value)
     {
@@ -377,5 +379,21 @@
             invalid.Contains(character) ? '-' : character).ToArray());
 
         return string.IsNullOrWhiteSpace(cleaned) ? "repair-order" : cleaned;
+    }
+
+    private sealed class LaborDraft
+    {
+        public int? ServiceId { get; set; }
+        public string Description { get; set; } = string.Empty;
+        public bool IsCustom { get; set; }
+        public decimal EstimatedHours { get; set; }
+    }
+
+    private sealed class PartDraft
+    {
+        public int? PartId { get; set; }
+        public string Description { get; set; } = string.Empty;
+        public bool IsSpecialOrder { get; set; }
+        public int Quantity { get; set; } = 1;
     }
 }

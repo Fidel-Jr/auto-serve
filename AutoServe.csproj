@@ -65,7 +65,12 @@
 
         <!-- Raw Assets (also remove the "Resources\Raw" prefix) -->
         <MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
+        <Content Include=".gitignore" />
 		<MauiAsset Include="appsettings.json" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <None Include=".github\copilot-instructions.md" />
     </ItemGroup>
 
     <ItemGroup>

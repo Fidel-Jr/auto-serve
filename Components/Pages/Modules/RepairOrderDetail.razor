@@ -1,0 +1,91 @@
+@page "/repair-orders/{Id:int}"
+@attribute [Authorize(Policy = Permissions.RepairOrdersView)]
+@using AutoServe.Entities.RepairOrder
+@using AutoServe.Services.RepairOrders
+@inject IRepairOrderService RepairOrderService
+
+<div class="ro-page">
+    <nav class="ro-breadcrumb" aria-label="Breadcrumb"><a href="/repair-orders">Repair orders</a><span>/</span><span>Repair order detail</span></nav>
+
+    @if (isLoading)
+    {
+        <div class="alert alert-secondary">Loading repair order...</div>
+    }
+    else if (jobCard is null)
+    {
+        <div class="alert alert-danger">@(errorMessage ?? "Repair order not found.")</div>
+        <a class="btn btn-outline-primary" href="/repair-orders">Back to repair orders</a>
+    }
+    else
+    {
+        <header class="ro-detail-header">
+            <div>
+                <span class="ro-eyebrow">Repair order</span>
+                <h1 class="ro-title">@jobCard.RepairOrder.RoNumber</h1>
+                <p class="ro-subtitle">@jobCard.CustomerName · @jobCard.PlateNumber · @jobCard.VehicleDescription</p>
+            </div>
+            <span class="ro-status ro-status-@jobCard.RepairOrder.Status">@jobCard.StatusText</span>
+        </header>
+
+        <div class="ro-detail-grid">
+            <section class="card">
+                <div class="card-body">
+                    <h2 class="h5">Repair order details</h2>
+                    <dl class="row mb-0">
+                        <dt class="col-sm-4">Customer</dt><dd class="col-sm-8">@jobCard.CustomerName (@jobCard.CustomerNo)</dd>
+                        <dt class="col-sm-4">Vehicle</dt><dd class="col-sm-8">@jobCard.PlateNumber · @jobCard.VehicleDescription</dd>
+                        <dt class="col-sm-4">Mileage in</dt><dd class="col-sm-8">@jobCard.RepairOrder.MileageIn.ToString("N0") km</dd>
+                        <dt class="col-sm-4">Technician</dt><dd class="col-sm-8">@jobCard.TechnicianName (@jobCard.TechnicianNo)</dd>
+                        <dt class="col-sm-4">Complaint</dt><dd class="col-sm-8">@jobCard.RepairOrder.Complaint</dd>
+                    </dl>
+                </div>
+            </section>
+
+            <aside class="card ro-action-card">
+                <div class="card-body">
+                    <h2 class="h5">Job card</h2>
+                    @if (jobCard.RepairOrder.Status == (int)RepairOrderStatus.PendingInspection)
+                    {
+                        <p class="text-muted small">Print the paper job card first, hand it to the technician, then return here to encode it after the completed card comes back.</p>
+                        <a class="btn btn-primary w-100" href="/repair-orders/@Id/job-card">Open Job Card (Print First)</a>
+                    }
+                    else if (jobCard.RepairOrder.Status == (int)RepairOrderStatus.Diagnosing)
+                    {
+                        <p class="text-muted small">This repair order is being diagnosed. Open the job card to continue the print-first workflow or encode the returned card.</p>
+                        <a class="btn btn-primary w-100" href="/repair-orders/@Id/job-card">Encode Job Card</a>
+                    }
+                    else
+                    {
+                        <p class="text-muted small">Job-card encoding is only available while the repair order is Pending Inspection or Diagnosing.</p>
+                    }
+                </div>
+            </aside>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int Id { get; set; }
+    private RepairOrderJobCard? jobCard;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+        try
+        {
+            jobCard = await RepairOrderService.GetJobCardAsync(Id);
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+            jobCard = null;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+}

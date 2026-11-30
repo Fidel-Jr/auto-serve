@@ -13,6 +13,7 @@ public static class DocumentTypes
     public const string Technician = "Technician";
     public const string Service = "Service";
     public const string Part = "Part";
+    public const string Estimate = "Estimate";
     public const string RepairOrder = "RepairOrder";
 }
 
@@ -44,6 +45,7 @@ public sealed class DocumentNumberService : IDocumentNumberService
             [DocumentTypes.Technician] = ("TECH", 4),
             [DocumentTypes.Service] = ("SVC", 4),
             [DocumentTypes.Part] = ("PRT-", 4),
+            [DocumentTypes.Estimate] = ("EST-", 4),
             [DocumentTypes.RepairOrder] = ("RO", 4)
         };
 

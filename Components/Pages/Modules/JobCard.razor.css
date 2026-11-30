@@ -3,6 +3,69 @@
     margin: 0 auto;
 }
 
+.jc-header-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.jc-card { margin-bottom: 1rem; }
+.jc-summary { display: flex; align-items: center; gap: 1.5rem; padding: 1.15rem 1.35rem; }
+.jc-summary-main { flex: 1; min-width: 0; }
+.jc-eyebrow, .jc-summary-detail span { display: block; color: #78889a; font-size: .68rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.jc-summary-meta { display: block; margin-top: .25rem; color: #647589; font-size: .88rem; }
+.jc-summary-detail { min-width: 130px; padding-left: 1rem; border-left: 1px solid #e8edf2; }
+.jc-summary-detail strong { display: block; margin-top: .3rem; color: var(--as-navy, #0d2b45); font-size: .9rem; }
+.jc-form-card { padding: 1.35rem; }
+.jc-section-heading { display: flex; align-items: flex-start; gap: .75rem; margin-bottom: 1.1rem; }
+.jc-section-heading > div { flex: 1; }
+.jc-section-heading h2 { margin: 0; color: var(--as-navy, #0d2b45); font-size: 1.08rem; }
+.jc-section-heading p { margin: .2rem 0 0; color: #718196; font-size: .82rem; }
+.jc-section-number { display: inline-flex; align-items: center; justify-content: center; width: 1.8rem; height: 1.8rem; flex: 0 0 1.8rem; border-radius: 50%; background: #fff1e8; color: var(--as-orange, #d9550f); font-weight: 700; }
+.jc-form-grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 1rem; }
+.jc-field { margin-bottom: 1rem; }
+.jc-label { display: block; margin-bottom: .35rem; color: #3c4d5f; font-size: .78rem; font-weight: 700; }
+.jc-input { width: 100%; padding: .65rem .75rem; border: 1px solid #d6dee7; border-radius: 7px; background: #fff; color: #243b53; font: inherit; font-size: .88rem; }
+.jc-input:focus { border-color: var(--as-orange, #d9550f); outline: 0; box-shadow: 0 0 0 3px rgba(217,85,15,.12); }
+.jc-textarea { resize: vertical; }
+.jc-help { display: block; margin-top: .3rem; color: #8492a2; font-size: .72rem; }
+.jc-required { color: #c64027; }
+.jc-optional { color: #8492a2; font-weight: 400; }
+.jc-line-row { display: flex; align-items: flex-end; gap: .7rem; padding: .9rem 0; border-top: 1px solid #eef1f5; }
+.jc-line-main { flex: 1; min-width: 0; }
+.jc-hours, .jc-quantity { width: 145px; flex: 0 0 145px; }
+.jc-check { display: flex; align-items: center; gap: .4rem; margin-bottom: .4rem; color: #68798c; font-size: .76rem; }
+.jc-stock, .jc-price-note { display: inline-block; margin-top: .35rem; color: #557a62; font-size: .72rem; }
+.jc-price-note { color: #a56a13; }
+.jc-empty { padding: 1rem; border: 1px dashed #d5dee7; border-radius: 8px; color: #7d8b9b; font-size: .84rem; text-align: center; }
+.jc-error { margin-bottom: 1rem; padding: .75rem 1rem; border: 1px solid #f0c5bc; border-radius: 8px; background: #fff4f1; color: #a43d2d; font-size: .85rem; }
+.jc-success { margin-bottom: 1rem; padding: .75rem 1rem; border: 1px solid #c8e6d2; border-radius: 8px; background: #f0faf3; color: #245c3b; font-size: .85rem; }
+.jc-panel-copy { margin: 0 0 1rem; color: #68798c; font-size: .84rem; line-height: 1.5; }
+.jc-btn-small { padding: .45rem .7rem; font-size: .76rem; }
+.jc-icon-btn { width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: 50%; background: #f4f6f9; color: #8794a2; font-size: 1.2rem; line-height: 1; cursor: pointer; }
+.jc-icon-btn:hover { background: #fff0e8; color: var(--as-orange, #d9550f); }
+.jc-print-layout { display: grid; grid-template-columns: minmax(0, 1fr) 310px; align-items: start; gap: 1.5rem; }
+.jc-print-sheet { padding: 2rem 2.25rem 1.75rem; border: 1px solid var(--as-border, #e3e8ef); border-radius: 12px; background: #fff; box-shadow: 0 6px 24px rgba(16, 42, 67, .08); color: #243b53; }
+.jc-print-sheet-header { display: flex; justify-content: space-between; gap: 1rem; margin: -2rem -2.25rem 1.35rem; padding: 1.25rem 2.25rem; border-bottom: 1px solid #e3e8ef; }
+.jc-print-brand { display: block; color: var(--as-navy, #0d2b45); font-size: 1.55rem; }.jc-print-brand span { color: var(--as-navy, #0d2b45); }.jc-print-brand { color: var(--as-orange, #d9550f); }
+.jc-print-caption, .jc-print-ro span, .jc-print-grid span { display: block; color: #6b7a8d; font-size: .68rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.jc-print-ro { text-align: right; }.jc-print-ro strong { display: block; color: var(--as-navy, #0d2b45); font-size: 1.35rem; }.jc-print-ro small, .jc-print-grid small { display: block; color: #6b7a8d; font-size: .75rem; }
+.jc-print-section { padding: 1rem 0 0; border-top: 1px solid #eef1f5; }.jc-print-section h2 { margin: 0 0 .75rem; color: var(--as-navy, #0d2b45); font-size: 1rem; }.jc-print-section p { margin: 0; line-height: 1.5; }
+.jc-print-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem 1.5rem; }.jc-print-grid strong { display: block; margin-top: .2rem; font-size: .9rem; }.jc-print-lines { display: grid; gap: 1.2rem; }.jc-print-lines span { display: block; border-bottom: 1px solid #dfe5eb; }.jc-print-signatures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-top: 1.5rem; padding-top: .9rem; border-top: 1px solid #e3e8ef; color: #6b7a8d; font-size: .72rem; }
+.jc-print-message { margin: .75rem 0; padding: .65rem .75rem; border-radius: 7px; background: #f0faf3; color: #2f7a4f; font-size: .8rem; }.jc-permission-note { margin: .75rem 0; color: #718196; font-size: .78rem; line-height: 1.45; }
+
+@media (max-width: 800px) {
+    .jc-layout { display: block; }
+    .jc-print-layout { display: block; }
+    .jc-print-layout .jc-next { position: static; margin-top: 1rem; }
+    .jc-next { position: static; margin-top: 1rem; }
+    .jc-summary { flex-wrap: wrap; }
+    .jc-summary-detail { flex: 1; }
+}
+
+@media (max-width: 600px) {
+    .jc-header-row, .jc-form-grid { display: block; }
+    .jc-header-row .jc-status-chip { display: inline-flex; margin-top: .75rem; }
+    .jc-line-row { align-items: stretch; flex-wrap: wrap; }
+    .jc-line-main { flex-basis: calc(100% - 2.7rem); }
+    .jc-hours, .jc-quantity { width: calc(100% - 2.7rem); flex-basis: calc(100% - 2.7rem); }
+}
+
 .jc-page-header {
     margin-bottom: 1.25rem;
 }
@@ -658,6 +721,24 @@
         box-shadow: none;
         page-break-inside: avoid;
         break-inside: avoid;
+    }
+
+    .jc-print-layout {
+        display: block;
+    }
+
+    .jc-print-sheet {
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+        page-break-inside: avoid;
+        break-inside: avoid;
+    }
+
+    .jc-print-sheet-header {
+        margin: 0 0 .85rem;
+        padding: .75rem .9rem;
     }
 
     .jc-sheet-header {

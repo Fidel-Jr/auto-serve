@@ -364,7 +364,7 @@
                 mileageIn,
                 selectedTechnicianId!.Value));
 
-            Navigation.NavigateTo($"/check-in/job-card/{repairOrder.Id}?print=true");
+            Navigation.NavigateTo($"/repair-orders/{repairOrder.Id}");
         }
         catch (UnauthorizedAccessException exception)
         {
