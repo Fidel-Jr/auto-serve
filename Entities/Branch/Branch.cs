@@ -8,6 +8,7 @@ namespace AutoServe.Entities.Branch
     {
         public int Id { get; set; }
         public string BranchCode { get; set; }
+        public decimal StockAdjustmentThreshold { get; set; } = 5000m;
         public string Name { get; set; }
         public string Address { get; set; }
         public string ContactNumber { get; set; }

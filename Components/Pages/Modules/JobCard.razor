@@ -11,18 +11,34 @@
 <div class="jc-page">
     <header class="jc-page-header">
         <nav class="jc-breadcrumb" aria-label="Breadcrumb">
-            <a href="/repair-orders">Repair orders</a><span class="jc-crumb-sep">/</span><span>@(showEncoder ? "Encode job card" : "Print job card")</span>
+            <a class="jc-back-link" href="/repair-orders">← Repair orders</a>
         </nav>
-        <div class="jc-header-row">
-            <div>
-                <h1 class="jc-page-title">@(showEncoder ? "Encode paper job card" : "Print job card")</h1>
-                <p class="jc-page-subtitle">@(showEncoder ? "Record the technician's findings, requested work, and parts for estimate preparation." : "Print the paper job card and give it to the technician for inspection.")</p>
-            </div>
-            @if (jobCard is not null)
-            {
+        @if (showEncoder && jobCard is not null)
+        {
+            <div class="jc-title-row">
+                <h1 class="jc-page-title">@jobCard.RepairOrder.RoNumber</h1>
                 <span class="jc-status-chip">@jobCard.StatusText</span>
-            }
-        </div>
+            </div>
+            <p class="jc-meta-line">
+                <span><strong>@jobCard.CustomerName</strong>@(string.IsNullOrWhiteSpace(jobCard.CustomerNo) ? string.Empty : $" ({jobCard.CustomerNo})")</span>
+                <span><strong>@jobCard.PlateNumber</strong> · @jobCard.VehicleDescription</span>
+                <span>Technician: <strong>@jobCard.TechnicianName</strong></span>
+                <span>Mileage in: <strong>@jobCard.RepairOrder.MileageIn.ToString("N0") km</strong></span>
+            </p>
+        }
+        else
+        {
+            <div class="jc-header-row">
+                <div>
+                    <h1 class="jc-page-title">@(showEncoder ? "Encode paper job card" : "Print job card")</h1>
+                    <p class="jc-page-subtitle">@(showEncoder ? "Record the technician's findings, requested work, and parts for estimate preparation." : "Print the paper job card and give it to the technician for inspection.")</p>
+                </div>
+                @if (jobCard is not null)
+                {
+                    <span class="jc-status-chip">@jobCard.StatusText</span>
+                }
+            </div>
+        }
     </header>
 
     @if (isLoading)
@@ -91,95 +107,253 @@
     }
     else
     {
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="jc-error" role="alert">@errorMessage</div>
+        }
+        @if (!string.IsNullOrWhiteSpace(successMessage))
+        {
+            <div class="jc-success" role="status">@successMessage</div>
+        }
+
+        <section class="jc-complaint-banner">
+            <span class="jc-complaint-label">Customer complaint</span>
+            <p>@context.JobCard.RepairOrder.Complaint</p>
+            @if (!string.IsNullOrWhiteSpace(context.JobCard.RepairOrder.RequestedService))
+            {
+                <p class="jc-complaint-requested">Requested: @context.JobCard.RepairOrder.RequestedService</p>
+            }
+        </section>
+
         <div class="jc-layout">
             <main>
-                <section class="jc-card jc-summary">
-                    <div class="jc-summary-main">
-                        <span class="jc-eyebrow">Repair order</span>
-                        <strong class="jc-ro-number">@context.JobCard.RepairOrder.RoNumber</strong>
-                        <span class="jc-summary-meta">@context.JobCard.CustomerName · @context.JobCard.PlateNumber · @context.JobCard.VehicleDescription</span>
-                    </div>
-                    <div class="jc-summary-detail"><span>Mileage in</span><strong>@context.JobCard.RepairOrder.MileageIn.ToString("N0") km</strong></div>
-                    <div class="jc-summary-detail"><span>Technician</span><strong>@context.JobCard.TechnicianName</strong></div>
-                </section>
-
-                @if (!string.IsNullOrWhiteSpace(errorMessage))
-                {
-                    <div class="jc-error" role="alert">@errorMessage</div>
-                }
-                @if (!string.IsNullOrWhiteSpace(successMessage))
-                {
-                    <div class="jc-success" role="status">@successMessage</div>
-                }
-
                 <section class="jc-card jc-form-card">
-                    <div class="jc-section-heading"><span class="jc-section-number">1</span><div><h2>Diagnosis</h2><p>Transcribe what the technician wrote on the paper job card.</p></div></div>
+                    <div class="jc-section-heading">
+                        <span class="jc-section-number">1</span>
+                        <div>
+                            <h2>Findings from the paper job card</h2>
+                            <p>Copy what the technician wrote after the inspection.</p>
+                        </div>
+                    </div>
                     <div class="jc-field">
-                        <label class="jc-label" for="findings">Findings <span class="jc-required">*</span></label>
-                        <textarea id="findings" class="jc-input jc-textarea" rows="6" maxlength="1000" @bind="findings" @bind:event="oninput" placeholder="Describe the vehicle condition and diagnosed concerns."></textarea>
+                        <label class="jc-label" for="findings">Diagnosis / findings <span class="jc-required">*</span></label>
+                        <textarea id="findings" class="jc-input jc-textarea" rows="5" maxlength="1000" @bind="findings" @bind:event="oninput" placeholder="Describe the vehicle condition and diagnosed concerns."></textarea>
                         <span class="jc-help">@findings.Length / 1000</span>
                     </div>
                     <div class="jc-form-grid">
-                        <div class="jc-field"><label class="jc-label" for="notes">Note <span class="jc-optional">(optional)</span></label><textarea id="notes" class="jc-input jc-textarea" rows="3" maxlength="500" @bind="notes" @bind:event="oninput" placeholder="Additional remarks from the paper job card."></textarea></div>
-                        <div class="jc-field"><label class="jc-label" for="diagnosedAt">Diagnosed at <span class="jc-optional">(optional)</span></label><input id="diagnosedAt" class="jc-input" type="datetime-local" @bind="diagnosedAt" /><span class="jc-help">Encoded by: signed-in user</span></div>
+                        <div class="jc-field"><label class="jc-label" for="notes">Note <span class="jc-optional">(optional)</span></label><textarea id="notes" class="jc-input jc-textarea" rows="2" maxlength="500" @bind="notes" @bind:event="oninput" placeholder="Additional remarks from the paper job card."></textarea></div>
+                        <div class="jc-field"><label class="jc-label" for="diagnosedAt">Date and time on the card <span class="jc-required">*</span></label><input id="diagnosedAt" class="jc-input" type="datetime-local" @bind="diagnosedAt" /></div>
                     </div>
                 </section>
 
                 <section class="jc-card jc-form-card">
-                    <div class="jc-section-heading"><span class="jc-section-number">2</span><div><h2>Services</h2><p>Choose catalog services or add a custom service. Prices are added during estimate preparation.</p></div><button class="jc-btn jc-btn-outline jc-btn-small" type="button" @onclick="AddLabor">+ Add service</button></div>
-                    @if (laborLines.Count == 0) { <div class="jc-empty">No services added yet.</div> }
-                    @foreach (var line in laborLines)
+                    <div class="jc-section-heading">
+                        <span class="jc-section-number">2</span>
+                        <div>
+                            <h2>Services</h2>
+                            <p>Pick from the service catalog. Hours are the technician's estimate.</p>
+                        </div>
+                    </div>
+
+                    <div class="jc-add-panel">
+                        <div class="jc-add-field jc-add-grow">
+                            <label class="jc-label" for="newService">Service from catalog</label>
+                            <select id="newService" class="jc-input" @bind="newServiceId">
+                                <option value="">Select a service</option>
+                                @foreach (var option in context.Services)
+                                {
+                                    <option value="@option.Service.Id">@option.Service.Name</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="jc-add-field jc-add-hours">
+                            <label class="jc-label" for="newServiceHours">Hours</label>
+                            <input id="newServiceHours" class="jc-input" type="number" min="0.01" max="999.99" step="0.01" @bind="newServiceHours" />
+                        </div>
+                        <button class="jc-btn jc-btn-outline" type="button" @onclick="AddCatalogService">Add service</button>
+                    </div>
+
+                    @if (laborLines.Count == 0)
                     {
-                        <div class="jc-line-row">
-                            <div class="jc-line-main">
-                                <label class="jc-check"><input type="checkbox" @bind="line.IsCustom" /><span>Custom service</span></label>
-                                @if (line.IsCustom)
-                                {
-                                    <input class="jc-input" type="text" maxlength="255" placeholder="Service description" @bind="line.Description" />
-                                }
-                                else
-                                {
-                                    <select class="jc-input" @bind="line.ServiceId"><option value="">Select a catalog service</option>@foreach (var option in context.Services) { <option value="@option.Service.Id">@option.Service.Name (@option.Service.StandardHours.ToString("0.##") h)</option> }</select>
-                                }
-                            </div>
-                            <div class="jc-hours"><label class="jc-label">Estimated hours</label><input class="jc-input" type="number" min="0.01" max="999.99" step="0.01" @bind="line.EstimatedHours" /></div>
-                            <button class="jc-icon-btn" type="button" title="Remove service" @onclick="() => RemoveLabor(line)">×</button>
+                        <div class="jc-empty">No services added yet.</div>
+                    }
+                    else
+                    {
+                        <div class="jc-table-wrap">
+                            <table class="jc-line-table">
+                                <thead>
+                                    <tr><th>Service</th><th class="num">Est. hours</th><th class="num">Rate / hr</th><th>Pricing</th><th class="jc-col-action"></th></tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var line in laborLines)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <strong>@LaborName(line)</strong>
+                                                <span class="jc-line-meta">@LaborMeta(line)</span>
+                                            </td>
+                                            <td class="num"><input class="jc-table-input" type="number" min="0.01" max="999.99" step="0.01" @bind="line.EstimatedHours" /></td>
+                                            <td class="num jc-price-cell">Set in estimate</td>
+                                            <td>
+                                                @if (line.IsCustom)
+                                                {
+                                                    <span class="jc-badge jc-badge-warn">Needs pricing</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="jc-badge jc-badge-ok">From catalog</span>
+                                                }
+                                            </td>
+                                            <td class="jc-col-action"><button class="jc-remove" type="button" @onclick="() => RemoveLabor(line)">Remove</button></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
                         </div>
                     }
+
+                    <div class="jc-add-panel jc-add-panel-muted">
+                        <div class="jc-add-field jc-add-grow">
+                            <label class="jc-label" for="newCustomService">Custom service (not in the catalog)</label>
+                            <input id="newCustomService" class="jc-input" type="text" maxlength="255" placeholder="e.g. Steering wheel shake check" @bind="newCustomServiceDescription" />
+                        </div>
+                        <div class="jc-add-field jc-add-hours">
+                            <label class="jc-label" for="newCustomServiceHours">Hours</label>
+                            <input id="newCustomServiceHours" class="jc-input" type="number" min="0.01" max="999.99" step="0.01" @bind="newCustomServiceHours" />
+                        </div>
+                        <button class="jc-btn jc-btn-outline" type="button" @onclick="AddCustomService">Add custom service</button>
+                    </div>
+                    <p class="jc-footnote">Custom services have no catalog price. They are marked Needs pricing and are priced in the estimate.</p>
                 </section>
 
                 <section class="jc-card jc-form-card">
-                    <div class="jc-section-heading"><span class="jc-section-number">3</span><div><h2>Parts</h2><p>Pick from the branch catalog or record a special-order part with no price yet.</p></div><button class="jc-btn jc-btn-outline jc-btn-small" type="button" @onclick="AddPart">+ Add part</button></div>
-                    @if (partLines.Count == 0) { <div class="jc-empty">No parts added yet.</div> }
-                    @foreach (var line in partLines)
+                    <div class="jc-section-heading">
+                        <span class="jc-section-number">3</span>
+                        <div>
+                            <h2>Parts</h2>
+                            <p>Stock shown is for the current branch.</p>
+                        </div>
+                    </div>
+
+                    <div class="jc-add-panel">
+                        <div class="jc-add-field jc-add-grow">
+                            <label class="jc-label" for="newPart">Part from catalog</label>
+                            <select id="newPart" class="jc-input" @bind="newPartId">
+                                <option value="">Select a part</option>
+                                @foreach (var option in context.Parts)
+                                {
+                                    <option value="@option.Part.Id">@option.Part.PartNo · @option.Part.Name</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="jc-add-field jc-add-hours">
+                            <label class="jc-label" for="newPartQuantity">Quantity</label>
+                            <input id="newPartQuantity" class="jc-input" type="number" min="1" @bind="newPartQuantity" />
+                        </div>
+                        <button class="jc-btn jc-btn-outline" type="button" @onclick="AddCatalogPart">Add part</button>
+                    </div>
+
+                    @if (partLines.Count == 0)
                     {
-                        <div class="jc-line-row">
-                            <div class="jc-line-main">
-                                <label class="jc-check"><input type="checkbox" @bind="line.IsSpecialOrder" /><span>Special order</span></label>
-                                @if (line.IsSpecialOrder)
-                                {
-                                    <input class="jc-input" type="text" maxlength="255" placeholder="Part description" @bind="line.Description" />
-                                    <span class="jc-price-note">Price to be added</span>
-                                }
-                                else
-                                {
-                                    <select class="jc-input" @bind="line.PartId"><option value="">Select a catalog part</option>@foreach (var option in context.Parts) { <option value="@option.Part.Id">@option.Part.PartNo · @option.Part.Name · Stock @option.QuantityOnHand</option> }</select>
-                                    @if (line.PartId is not null && context.Parts.FirstOrDefault(p => p.Part.Id == line.PartId) is { } selected) { <span class="jc-stock">Branch stock: @selected.QuantityOnHand on hand</span> }
-                                }
-                            </div>
-                            <div class="jc-quantity"><label class="jc-label">Quantity</label><input class="jc-input" type="number" min="1" @bind="line.Quantity" /></div>
-                            <button class="jc-icon-btn" type="button" title="Remove part" @onclick="() => RemovePart(line)">×</button>
+                        <div class="jc-empty">No parts added yet.</div>
+                    }
+                    else
+                    {
+                        <div class="jc-table-wrap">
+                            <table class="jc-line-table">
+                                <thead>
+                                    <tr><th>Part</th><th class="num">Qty</th><th>Branch stock</th><th class="num">Unit price</th><th>Pricing</th><th class="jc-col-action"></th></tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var line in partLines)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <strong>@PartName(line)</strong>
+                                                <span class="jc-line-meta">@PartMeta(line)</span>
+                                            </td>
+                                            <td class="num"><input class="jc-table-input jc-table-input-sm" type="number" min="1" @bind="line.Quantity" /></td>
+                                            <td>
+                                                <span class="jc-badge @(PartStockIsWarning(line) ? "jc-badge-warn" : "jc-badge-ok")">@PartStockText(line)</span>
+                                            </td>
+                                            <td class="num jc-price-cell">Set in estimate</td>
+                                            <td>
+                                                @if (line.IsSpecialOrder)
+                                                {
+                                                    <span class="jc-badge jc-badge-warn">Needs pricing</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="jc-badge jc-badge-ok">From catalog</span>
+                                                }
+                                            </td>
+                                            <td class="jc-col-action"><button class="jc-remove" type="button" @onclick="() => RemovePart(line)">Remove</button></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
                         </div>
                     }
+
+                    <div class="jc-add-panel jc-add-panel-muted">
+                        <div class="jc-add-field jc-add-grow">
+                            <label class="jc-label" for="newSpecialPart">Special-order part (not stocked)</label>
+                            <input id="newSpecialPart" class="jc-input" type="text" maxlength="255" placeholder="e.g. Front rotor disc set, Toyota Vios" @bind="newSpecialPartDescription" />
+                        </div>
+                        <div class="jc-add-field jc-add-hours">
+                            <label class="jc-label" for="newSpecialPartQuantity">Quantity</label>
+                            <input id="newSpecialPartQuantity" class="jc-input" type="number" min="1" @bind="newSpecialPartQuantity" />
+                        </div>
+                        <button class="jc-btn jc-btn-outline" type="button" @onclick="AddSpecialPart">Add special-order part</button>
+                    </div>
+                    <p class="jc-footnote">Special-order parts have no price yet and need to be ordered from a supplier after approval. They are priced in the estimate.</p>
                 </section>
             </main>
 
             <aside class="jc-next">
                 <section class="jc-panel">
-                    <h2 class="jc-panel-title">Submit for estimate</h2>
-                    <p class="jc-panel-copy">This saves the encoded job card and moves <strong>@context.JobCard.RepairOrder.RoNumber</strong> to Awaiting Estimate Approval. Prices remain blank until the estimate is prepared.</p>
-                    <button class="jc-btn jc-btn-primary jc-btn-block" type="button" disabled="@isSaving" @onclick="SubmitAsync">@(isSaving ? "Submitting..." : "Submit for estimate")</button>
-                    <a class="jc-btn jc-btn-outline jc-btn-block" href="/repair-orders">Cancel</a>
+                    <h2 class="jc-panel-title">Job card summary</h2>
+                    <dl class="jc-summary-list">
+                        <div><dt>Service lines</dt><dd>@laborLines.Count</dd></div>
+                        <div><dt>Part lines</dt><dd>@partLines.Count</dd></div>
+                        <div><dt>Estimated hours</dt><dd>@EstimatedHoursTotal.ToString("0.##") hr</dd></div>
+                        <div><dt>Lines needing pricing</dt><dd><span class="jc-count-badge @(LinesNeedingPricing > 0 ? "jc-count-warn" : "jc-count-ok")">@LinesNeedingPricing</span></dd></div>
+                    </dl>
+
+                    <hr class="jc-panel-divider" />
+
+                    <ul class="jc-checklist">
+                        <li class="@(FindingsEntered ? "is-done" : null)"><span class="jc-check-icon">✓</span>Findings entered</li>
+                        <li class="@(HasCardDate ? "is-done" : null)"><span class="jc-check-icon">✓</span>Date and time from the card</li>
+                        <li class="@(HasAnyLine ? "is-done" : null)"><span class="jc-check-icon">✓</span>At least one service or part</li>
+                    </ul>
+
+                    <button class="jc-btn jc-btn-primary jc-btn-block" type="button" disabled="@(isSaving || !CanSubmit)" @onclick="SubmitAsync">@(isSaving ? "Submitting..." : "Submit for estimate")</button>
+                    <p class="jc-panel-copy">Moves the repair order to Awaiting Estimate. You can still edit the lines until the estimate is sent.</p>
+                </section>
+
+                <section class="jc-panel">
+                    <h2 class="jc-panel-title">Status history</h2>
+                    @if (context.StatusHistory.Count == 0)
+                    {
+                        <p class="jc-panel-copy">No status changes recorded yet.</p>
+                    }
+                    else
+                    {
+                        <ul class="jc-history">
+                            @foreach (var entry in context.StatusHistory)
+                            {
+                                <li>
+                                    <strong>@entry.StatusText</strong>
+                                    <span class="jc-history-meta">@entry.ChangedByName · @entry.CreatedAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt")</span>
+                                    @if (!string.IsNullOrWhiteSpace(entry.Remarks))
+                                    {
+                                        <span class="jc-history-remark">@entry.Remarks</span>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
                 </section>
             </aside>
         </div>
@@ -204,10 +378,31 @@
     private string? errorMessage;
     private string? printMessage;
     private string? successMessage;
+    private int? newServiceId;
+    private decimal newServiceHours = 1m;
+    private string newCustomServiceDescription = string.Empty;
+    private decimal newCustomServiceHours = 1m;
+    private int? newPartId;
+    private int newPartQuantity = 1;
+    private string newSpecialPartDescription = string.Empty;
+    private int newSpecialPartQuantity = 1;
 
     private bool CanEncode => hasPrinted ||
         (jobCard is not null &&
          (RepairOrderStatus)jobCard.RepairOrder.Status == RepairOrderStatus.Diagnosing);
+
+    private decimal EstimatedHoursTotal => laborLines.Sum(line => line.EstimatedHours);
+    private int LinesNeedingPricing => laborLines.Count(line => line.IsCustom) + partLines.Count(line => line.IsSpecialOrder);
+    private bool FindingsEntered => !string.IsNullOrWhiteSpace(findings);
+    private bool HasCardDate => diagnosedAt != default;
+    private bool HasAnyLine => laborLines.Count > 0 || partLines.Count > 0;
+    private bool CanSubmit =>
+        context is not null &&
+        FindingsEntered &&
+        HasCardDate &&
+        HasAnyLine &&
+        laborLines.All(line => line.EstimatedHours > 0) &&
+        partLines.All(line => line.Quantity > 0);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -316,7 +511,7 @@
             {
                 ServiceId = line.ServiceId,
                 Description = line.Description,
-                IsCustom = line.IsCustom,
+                IsCustom = line.IsCustom || line.ServiceId is null,
                 EstimatedHours = line.EstimatedHours
             }));
             partLines.Clear();
@@ -324,7 +519,7 @@
             {
                 PartId = line.PartId,
                 Description = line.Description,
-                IsSpecialOrder = line.IsSpecialOrder,
+                IsSpecialOrder = line.IsSpecialOrder || line.PartId is null,
                 Quantity = line.Quantity
             }));
         }
@@ -333,10 +528,177 @@
         isLoading = false;
     }
 
-    private void AddLabor() => laborLines.Add(new LaborDraft());
+    private void AddCatalogService()
+    {
+        var option = FindService(newServiceId);
+        if (option is null)
+        {
+            errorMessage = "Select a service from the catalog.";
+            return;
+        }
+
+        if (newServiceHours <= 0)
+        {
+            errorMessage = "Enter hours greater than zero.";
+            return;
+        }
+
+        laborLines.Add(new LaborDraft
+        {
+            ServiceId = option.Service.Id,
+            Description = option.Service.Name,
+            IsCustom = false,
+            EstimatedHours = Math.Round(newServiceHours, 2)
+        });
+        newServiceId = null;
+        newServiceHours = 1m;
+        errorMessage = null;
+    }
+
+    private void AddCustomService()
+    {
+        var description = newCustomServiceDescription?.Trim() ?? string.Empty;
+        if (description.Length == 0)
+        {
+            errorMessage = "Enter a description for the custom service.";
+            return;
+        }
+
+        if (newCustomServiceHours <= 0)
+        {
+            errorMessage = "Enter hours greater than zero.";
+            return;
+        }
+
+        laborLines.Add(new LaborDraft
+        {
+            ServiceId = null,
+            Description = description,
+            IsCustom = true,
+            EstimatedHours = Math.Round(newCustomServiceHours, 2)
+        });
+        newCustomServiceDescription = string.Empty;
+        newCustomServiceHours = 1m;
+        errorMessage = null;
+    }
+
+    private void AddCatalogPart()
+    {
+        var option = FindPart(newPartId);
+        if (option is null)
+        {
+            errorMessage = "Select a part from the catalog.";
+            return;
+        }
+
+        if (newPartQuantity <= 0)
+        {
+            errorMessage = "Enter a quantity greater than zero.";
+            return;
+        }
+
+        partLines.Add(new PartDraft
+        {
+            PartId = option.Part.Id,
+            Description = option.Part.Name,
+            IsSpecialOrder = false,
+            Quantity = newPartQuantity
+        });
+        newPartId = null;
+        newPartQuantity = 1;
+        errorMessage = null;
+    }
+
+    private void AddSpecialPart()
+    {
+        var description = newSpecialPartDescription?.Trim() ?? string.Empty;
+        if (description.Length == 0)
+        {
+            errorMessage = "Enter a description for the special-order part.";
+            return;
+        }
+
+        if (newSpecialPartQuantity <= 0)
+        {
+            errorMessage = "Enter a quantity greater than zero.";
+            return;
+        }
+
+        partLines.Add(new PartDraft
+        {
+            PartId = null,
+            Description = description,
+            IsSpecialOrder = true,
+            Quantity = newSpecialPartQuantity
+        });
+        newSpecialPartDescription = string.Empty;
+        newSpecialPartQuantity = 1;
+        errorMessage = null;
+    }
+
     private void RemoveLabor(LaborDraft line) => laborLines.Remove(line);
-    private void AddPart() => partLines.Add(new PartDraft());
     private void RemovePart(PartDraft line) => partLines.Remove(line);
+
+    private JobCardServiceOption? FindService(int? serviceId) =>
+        serviceId is null ? null : context?.Services.FirstOrDefault(option => option.Service.Id == serviceId.Value);
+
+    private JobCardPartOption? FindPart(int? partId) =>
+        partId is null ? null : context?.Parts.FirstOrDefault(option => option.Part.Id == partId.Value);
+
+    private string LaborName(LaborDraft line) =>
+        line.IsCustom ? line.Description : FindService(line.ServiceId)?.Service.Name ?? line.Description;
+
+    private string LaborMeta(LaborDraft line) =>
+        line.IsCustom ? "Custom service" : FindService(line.ServiceId)?.Service.Category?.Name ?? "Catalog service";
+
+    private string PartName(PartDraft line) =>
+        line.IsSpecialOrder ? line.Description : FindPart(line.PartId)?.Part.Name ?? line.Description;
+
+    private string PartMeta(PartDraft line)
+    {
+        if (line.IsSpecialOrder)
+        {
+            return "Special order";
+        }
+
+        var part = FindPart(line.PartId)?.Part;
+        if (part is null)
+        {
+            return "Catalog part";
+        }
+
+        return string.IsNullOrWhiteSpace(part.Category?.Name)
+            ? part.PartNo
+            : $"{part.PartNo} · {part.Category.Name}";
+    }
+
+    private string PartStockText(PartDraft line)
+    {
+        if (line.IsSpecialOrder)
+        {
+            return "To be ordered";
+        }
+
+        var option = FindPart(line.PartId);
+        if (option is null)
+        {
+            return "—";
+        }
+
+        return option.QuantityOnHand <= option.ReorderLevel
+            ? $"{option.QuantityOnHand} in stock, low"
+            : $"{option.QuantityOnHand} in stock";
+    }
+
+    private bool PartStockIsWarning(PartDraft line)
+    {
+        if (line.IsSpecialOrder)
+        {
+            return true;
+        }
+
+        return FindPart(line.PartId) is { } option && option.QuantityOnHand <= option.ReorderLevel;
+    }
 
     private async Task SubmitAsync()
     {
@@ -359,7 +721,7 @@
             {
                 await StatusWorkflowService.ChangeStatusAsync(new ChangeRepairOrderStatusRequest(Id, RepairOrderStatus.Diagnosing, "Job card encoding started."));
             }
-            await StatusWorkflowService.ChangeStatusAsync(new ChangeRepairOrderStatusRequest(Id, RepairOrderStatus.AwaitingEstimateApproval, "Job card encoded and submitted for estimate."));
+            await StatusWorkflowService.ChangeStatusAsync(new ChangeRepairOrderStatusRequest(Id, RepairOrderStatus.AwaitingEstimate, "Job card encoded and submitted for estimate."));
             Navigation.NavigateTo("/repair-orders");
         }
         catch (Exception exception)

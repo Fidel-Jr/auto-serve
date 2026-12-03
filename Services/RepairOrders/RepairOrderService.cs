@@ -36,6 +36,17 @@ public sealed record CreateRepairOrderRequest(
     int MileageIn,
     int? TechnicianId);
 
+public sealed record UpdateRepairOrderRequest(
+    int RepairOrderId,
+    string Complaint,
+    string RequestedService,
+    int MileageIn,
+    int? TechnicianId);
+
+public sealed record CancelRepairOrderRequest(
+    int RepairOrderId,
+    string Reason);
+
 public sealed record RepairOrderJobCard(
     RepairOrder RepairOrder,
     string BranchName,
@@ -54,14 +65,50 @@ public sealed record RepairOrderJobCard(
     string CreatedByName,
     string StatusText);
 
+public sealed record RepairOrderListFilter(
+    string? Search,
+    int? Status,
+    int? TechnicianId,
+    int Page,
+    int PageSize);
+
+public sealed record RepairOrderListStats(
+    int Open,
+    int WaitingForJobCard,
+    int NeedsEstimate,
+    int WaitingForCustomer);
+
+public sealed record RepairOrderTechnicianOption(int Id, string FullName);
+
+public sealed record RepairOrderListContext(
+    string BranchName,
+    string BranchCode,
+    RepairOrderListStats Stats,
+    IReadOnlyDictionary<int, int> StatusCounts,
+    int TotalCount,
+    IReadOnlyList<RepairOrderTechnicianOption> Technicians);
+
 public sealed record RepairOrderListRow(
     int Id,
     string RoNumber,
     string CustomerName,
-    string VehicleSummary,
+    CustomerType CustomerType,
+    string VehiclePlate,
+    string VehicleMake,
+    string VehicleModel,
+    int VehicleModelYear,
+    string TechnicianName,
+    string TechnicianNo,
     int Status,
     string StatusText,
-    DateTime CreatedAt);
+    decimal? EstimateTotal,
+    DateTime UpdatedAt);
+
+public sealed record RepairOrderPage(
+    IReadOnlyList<RepairOrderListRow> Items,
+    int TotalCount,
+    int Page,
+    int PageSize);
 
 public sealed record JobCardServiceOption(Service Service);
 
@@ -70,6 +117,13 @@ public sealed record JobCardPartOption(
     int QuantityOnHand,
     int ReorderLevel);
 
+public sealed record JobCardStatusHistoryRow(
+    int Status,
+    string StatusText,
+    string ChangedByName,
+    DateTime CreatedAt,
+    string? Remarks);
+
 public sealed record JobCardEncodingContext(
     RepairOrderJobCard JobCard,
     Diagnosis? Diagnosis,
@@ -77,7 +131,8 @@ public sealed record JobCardEncodingContext(
     IReadOnlyList<JobCardServiceOption> Services,
     IReadOnlyList<JobCardPartOption> Parts,
     IReadOnlyList<RepairOrderLabor> LaborLines,
-    IReadOnlyList<RepairOrderPart> PartLines);
+    IReadOnlyList<RepairOrderPart> PartLines,
+    IReadOnlyList<JobCardStatusHistoryRow> StatusHistory);
 
 public sealed record JobCardLaborInput(
     int? ServiceId,
@@ -114,7 +169,11 @@ public interface IRepairOrderService
         int repairOrderId,
         CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<RepairOrderListRow>> GetListAsync(
+    Task<RepairOrderListContext> GetListContextAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<RepairOrderPage> GetPageAsync(
+        RepairOrderListFilter filter,
         CancellationToken cancellationToken = default);
 
     Task<JobCardEncodingContext?> GetJobCardEncodingAsync(
@@ -124,6 +183,14 @@ public interface IRepairOrderService
     Task EncodeJobCardAsync(
         EncodeJobCardRequest request,
         CancellationToken cancellationToken = default);
+
+    Task UpdateAsync(
+        UpdateRepairOrderRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task CancelAsync(
+        CancelRepairOrderRequest request,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed class RepairOrderService : IRepairOrderService
@@ -131,15 +198,18 @@ public sealed class RepairOrderService : IRepairOrderService
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly IDocumentNumberService _documentNumbers;
     private readonly ICurrentUser _currentUser;
+    private readonly IStatusWorkflowService _statusWorkflow;
 
     public RepairOrderService(
         IDbContextFactory<AppDbContext> dbContextFactory,
         IDocumentNumberService documentNumbers,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        IStatusWorkflowService statusWorkflow)
     {
         _dbContextFactory = dbContextFactory;
         _documentNumbers = documentNumbers;
         _currentUser = currentUser;
+        _statusWorkflow = statusWorkflow;
     }
 
     public async Task<CheckInRepairOrderContext?> GetCheckInContextAsync(
@@ -379,7 +449,7 @@ public sealed class RepairOrderService : IRepairOrderService
             repairOrder.Status.ToDisplayText());
     }
 
-    public async Task<IReadOnlyList<RepairOrderListRow>> GetListAsync(
+    public async Task<RepairOrderListContext> GetListContextAsync(
         CancellationToken cancellationToken = default)
     {
         var branchId = _currentUser.BranchId
@@ -387,26 +457,148 @@ public sealed class RepairOrderService : IRepairOrderService
 
         await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-        var repairOrders = await dbContext.RepairOrders
+        var statusCounts = await dbContext.RepairOrders
+            .AsNoTracking()
+            .Where(order => order.BranchId == branchId)
+            .GroupBy(order => order.Status)
+            .Select(group => new { Status = group.Key, Count = group.Count() })
+            .ToDictionaryAsync(row => row.Status, row => row.Count, cancellationToken);
+
+        var branch = await dbContext.Branches
+            .AsNoTracking()
+            .FirstOrDefaultAsync(item => item.Id == branchId, cancellationToken);
+
+        var technicians = await dbContext.Technicians
+            .AsNoTracking()
+            .Where(technician => technician.BranchId == branchId && technician.Status == TechnicianStatus.Active)
+            .OrderBy(technician => technician.FirstName)
+            .ThenBy(technician => technician.LastName)
+            .Select(technician => new { technician.Id, technician.FirstName, technician.LastName })
+            .ToListAsync(cancellationToken);
+
+        int CountOf(int status) => statusCounts.TryGetValue(status, out var count) ? count : 0;
+
+        var open = statusCounts
+            .Where(pair => ((RepairOrderStatus)pair.Key).IsOpen())
+            .Sum(pair => pair.Value);
+
+        var stats = new RepairOrderListStats(
+            open,
+            CountOf((int)RepairOrderStatus.PendingInspection),
+            CountOf((int)RepairOrderStatus.AwaitingEstimate),
+            CountOf((int)RepairOrderStatus.EstimateSent));
+
+        return new RepairOrderListContext(
+            branch?.Name ?? "—",
+            branch?.BranchCode ?? "—",
+            stats,
+            statusCounts,
+            statusCounts.Values.Sum(),
+            technicians
+                .Select(technician => new RepairOrderTechnicianOption(
+                    technician.Id,
+                    $"{technician.FirstName} {technician.LastName}".Trim()))
+                .ToList());
+    }
+
+    public async Task<RepairOrderPage> GetPageAsync(
+        RepairOrderListFilter filter,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+
+        var branchId = _currentUser.BranchId
+            ?? throw new InvalidOperationException("The current user has no branch assigned.");
+
+        var page = Math.Max(1, filter.Page);
+        var pageSize = Math.Clamp(filter.PageSize, 1, 100);
+
+        await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+        var query = dbContext.RepairOrders
             .AsNoTracking()
             .Where(order => order.BranchId == branchId)
             .Include(order => order.Customer)
             .Include(order => order.Vehicle)
-            .OrderByDescending(order => order.CreatedAt)
-            .Take(100)
+            .Include(order => order.Technician)
+            .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(filter.Search))
+        {
+            var pattern = $"%{filter.Search.Trim()}%";
+
+            query = query.Where(order =>
+                EF.Functions.Like(order.RoNumber, pattern) ||
+                EF.Functions.Like(order.Customer!.Name, pattern) ||
+                EF.Functions.Like(order.Vehicle!.PlateNumber, pattern) ||
+                EF.Functions.Like(order.Vehicle!.Make, pattern) ||
+                EF.Functions.Like(order.Vehicle!.Model, pattern));
+        }
+
+        if (filter.Status is not null)
+        {
+            query = query.Where(order => order.Status == filter.Status);
+        }
+
+        if (filter.TechnicianId is not null)
+        {
+            query = query.Where(order => order.TechnicianId == filter.TechnicianId);
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+
+        var orders = await query
+            .OrderByDescending(order => order.UpdatedAt)
+            .ThenByDescending(order => order.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync(cancellationToken);
 
-        return repairOrders.Select(order => new RepairOrderListRow(
-            order.Id,
-            order.RoNumber,
-            order.Customer?.Name ?? "Unknown customer",
-            order.Vehicle is null
-                ? "Unknown vehicle"
-                : string.Join(" ", new[] { order.Vehicle.PlateNumber, order.Vehicle.Make, order.Vehicle.Model }
-                    .Where(value => !string.IsNullOrWhiteSpace(value))),
-            order.Status,
-            order.Status.ToDisplayText(),
-            order.CreatedAt)).ToList();
+        var orderIds = orders.Select(order => order.Id).ToList();
+
+        var latestTotals = orderIds.Count == 0
+            ? new Dictionary<int, decimal>()
+            : (await dbContext.Estimates
+                .AsNoTracking()
+                .Where(estimate => orderIds.Contains(estimate.RepairOrderId))
+                .Select(estimate => new { estimate.RepairOrderId, estimate.VersionNo, estimate.TotalAmount })
+                .ToListAsync(cancellationToken))
+                .GroupBy(estimate => estimate.RepairOrderId)
+                .ToDictionary(
+                    group => group.Key,
+                    group => group.OrderByDescending(estimate => estimate.VersionNo).First().TotalAmount);
+
+        var canViewCosts = _currentUser.HasPermission(Permissions.RepairOrdersViewCosts)
+            || _currentUser.HasPermission(Permissions.EstimatesViewCosts);
+
+        var rows = orders.Select(order =>
+        {
+            var technicianName = order.Technician is null
+                ? "Unassigned"
+                : $"{order.Technician.FirstName} {order.Technician.LastName}".Trim();
+
+            decimal? estimateTotal = canViewCosts && latestTotals.TryGetValue(order.Id, out var total)
+                ? total
+                : null;
+
+            return new RepairOrderListRow(
+                order.Id,
+                order.RoNumber,
+                order.Customer?.Name ?? "Unknown customer",
+                order.Customer?.CustomerType ?? CustomerType.Individual,
+                order.Vehicle?.PlateNumber ?? "—",
+                order.Vehicle?.Make ?? string.Empty,
+                order.Vehicle?.Model ?? string.Empty,
+                order.Vehicle?.ModelYear ?? 0,
+                technicianName,
+                order.Technician?.TechnicianNo ?? "—",
+                order.Status,
+                order.Status.ToDisplayText(),
+                estimateTotal,
+                order.UpdatedAt);
+        }).ToList();
+
+        return new RepairOrderPage(rows, totalCount, page, pageSize);
     }
 
     public async Task<JobCardEncodingContext?> GetJobCardEncodingAsync(
@@ -468,15 +660,25 @@ public sealed class RepairOrderService : IRepairOrderService
 
         var services = await dbContext.Services
             .AsNoTracking()
+            .Include(s => s.Category)
             .Where(s => s.Status == ServiceStatus.Active)
             .OrderBy(s => s.Name)
             .ToListAsync(cancellationToken);
 
         var parts = await dbContext.Parts
             .AsNoTracking()
+            .Include(p => p.Category)
             .Where(p => p.Status == PartStatus.Active)
             .Include(p => p.Stocks.Where(stock => stock.BranchId == branchId))
             .OrderBy(p => p.Name)
+            .ToListAsync(cancellationToken);
+
+        var statusHistory = await dbContext.RepairOrderStatusHistory
+            .AsNoTracking()
+            .Include(history => history.ChangedByUser)
+            .Where(history => history.RepairOrderId == repairOrderId)
+            .OrderByDescending(history => history.CreatedAt)
+            .ThenByDescending(history => history.Id)
             .ToListAsync(cancellationToken);
 
         return new JobCardEncodingContext(
@@ -493,7 +695,13 @@ public sealed class RepairOrderService : IRepairOrderService
                     stock?.ReorderLevel ?? 0);
             }).ToList(),
             existingLaborLines,
-            existingPartLines);
+            existingPartLines,
+            statusHistory.Select(history => new JobCardStatusHistoryRow(
+                history.ToStatus,
+                history.ToStatus.ToDisplayText(),
+                history.ChangedByUser?.FullName ?? "System",
+                history.CreatedAt,
+                history.Remarks)).ToList());
     }
 
     public async Task EncodeJobCardAsync(
@@ -707,6 +915,128 @@ public sealed class RepairOrderService : IRepairOrderService
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
+
+    public async Task UpdateAsync(
+        UpdateRepairOrderRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        _currentUser.EnsurePermission(Permissions.RepairOrdersAssign);
+
+        var userId = _currentUser.UserId
+            ?? throw new InvalidOperationException("The current user could not be identified.");
+        var branchId = _currentUser.BranchId
+            ?? throw new InvalidOperationException("The current user has no branch assigned.");
+
+        var complaint = request.Complaint?.Trim() ?? string.Empty;
+        var requestedService = request.RequestedService?.Trim() ?? string.Empty;
+
+        if (complaint.Length == 0 || complaint.Length > 500)
+        {
+            throw new InvalidOperationException("Enter a complaint up to 500 characters.");
+        }
+
+        if (requestedService.Length > 255)
+        {
+            throw new InvalidOperationException("The requested service must be 255 characters or fewer.");
+        }
+
+        if (request.MileageIn <= 0)
+        {
+            throw new InvalidOperationException("Enter the mileage in kilometers.");
+        }
+
+        if (request.TechnicianId is null or <= 0)
+        {
+            throw new InvalidOperationException("Assign an available technician.");
+        }
+
+        await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        var repairOrder = await dbContext.RepairOrders
+            .FirstOrDefaultAsync(order => order.Id == request.RepairOrderId && order.BranchId == branchId, cancellationToken)
+            ?? throw new InvalidOperationException("The repair order was not found in your branch.");
+
+        if (!((RepairOrderStatus)repairOrder.Status).IsOpen())
+        {
+            throw new InvalidOperationException(
+                "Closed repair orders cannot be edited.");
+        }
+
+        var technician = await dbContext.Technicians
+            .AsNoTracking()
+            .FirstOrDefaultAsync(item => item.Id == request.TechnicianId, cancellationToken)
+            ?? throw new InvalidOperationException("The selected technician no longer exists.");
+
+        if (technician.BranchId != branchId || technician.Status != TechnicianStatus.Active)
+        {
+            throw new InvalidOperationException(
+                "Select an active technician from your branch.");
+        }
+
+        var now = DateTime.UtcNow;
+        var oldValues =
+            $"{{\"Complaint\":\"{Escape(repairOrder.Complaint)}\"," +
+            $"\"RequestedService\":\"{Escape(repairOrder.RequestedService)}\"," +
+            $"\"MileageIn\":{repairOrder.MileageIn},\"TechnicianId\":{repairOrder.TechnicianId}}}";
+
+        repairOrder.Complaint = complaint;
+        repairOrder.RequestedService = requestedService;
+        repairOrder.MileageIn = request.MileageIn;
+        repairOrder.TechnicianId = technician.Id;
+        repairOrder.UpdatedAt = now;
+
+        dbContext.AuditLogs.Add(new AuditLog
+        {
+            BranchId = branchId,
+            UserId = userId,
+            Action = "Updated",
+            TableName = "RepairOrders",
+            RecordId = repairOrder.Id,
+            RecordLabel = repairOrder.RoNumber,
+            Description = "Repair order details updated.",
+            OldValues = oldValues,
+            NewValues =
+                $"{{\"Complaint\":\"{Escape(complaint)}\"," +
+                $"\"RequestedService\":\"{Escape(requestedService)}\"," +
+                $"\"MileageIn\":{request.MileageIn},\"TechnicianId\":{technician.Id}}}",
+            CreatedAt = now
+        });
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task CancelAsync(
+        CancelRepairOrderRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var reason = request.Reason?.Trim() ?? string.Empty;
+        if (reason.Length == 0 || reason.Length > 255)
+        {
+            throw new InvalidOperationException("Enter a cancellation reason up to 255 characters.");
+        }
+
+        await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        await _statusWorkflow.ChangeStatusAsync(
+            dbContext,
+            new ChangeRepairOrderStatusRequest(
+                request.RepairOrderId,
+                RepairOrderStatus.Cancelled,
+                reason),
+            cancellationToken);
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    private static string Escape(string? value) =>
+        (value ?? string.Empty).Replace("\\", "\\\\").Replace("\"", "\\\"");
 
     private static async Task<IReadOnlyList<TechnicianAssignmentOption>> GetAvailableTechniciansAsync(
         AppDbContext dbContext,

@@ -127,15 +127,18 @@ public sealed class PartsCatalogService : IPartsCatalogService
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly IDocumentNumberService _documentNumbers;
     private readonly ICurrentUser _currentUser;
+    private readonly IStockService _stockService;
 
     public PartsCatalogService(
         IDbContextFactory<AppDbContext> dbContextFactory,
         IDocumentNumberService documentNumbers,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        IStockService stockService)
     {
         _dbContextFactory = dbContextFactory;
         _documentNumbers = documentNumbers;
         _currentUser = currentUser;
+        _stockService = stockService;
     }
 
     public Task<string> PeekNextPartNumberAsync(CancellationToken cancellationToken = default) =>
@@ -441,20 +444,43 @@ public sealed class PartsCatalogService : IPartsCatalogService
             .GroupBy(stock => stock.BranchId)
             .ToDictionary(group => group.Key, group => group.Last());
 
+        var initialQuantities = new Dictionary<int, int>();
+
         foreach (var targetBranchId in branchIds)
         {
             var mayEdit = canManageAllBranches || targetBranchId == branchId;
             inputs.TryGetValue(targetBranchId, out var input);
 
-            dbContext.PartStocks.Add(new PartStock
+            var quantity = mayEdit ? Math.Max(0, input?.QuantityOnHand ?? 0) : 0;
+
+            if (quantity > 0)
             {
-                PartId = entity.Id,
-                BranchId = targetBranchId,
-                QuantityOnHand = mayEdit ? Math.Max(0, input?.QuantityOnHand ?? 0) : 0,
-                ReorderLevel = mayEdit ? Math.Max(0, input?.ReorderLevel ?? 0) : 0,
-                CreatedAt = now,
-                UpdatedAt = now
-            });
+                initialQuantities[targetBranchId] = quantity;
+            }
+
+            await _stockService.ConfigureStockAsync(
+                dbContext,
+                targetBranchId,
+                entity.Id,
+                mayEdit ? Math.Max(0, input?.ReorderLevel ?? 0) : 0,
+                cancellationToken);
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        foreach (var (targetBranchId, quantity) in initialQuantities)
+        {
+            await _stockService.PostAsync(
+                dbContext,
+                new StockMovementRequest(
+                    targetBranchId,
+                    entity.Id,
+                    MovementType.StockIn,
+                    quantity,
+                    StockReferenceType.None,
+                    null,
+                    "Initial stock"),
+                cancellationToken);
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -521,7 +547,7 @@ public sealed class PartsCatalogService : IPartsCatalogService
             var inputs = stocks
                 .GroupBy(stock => stock.BranchId)
                 .ToDictionary(group => group.Key, group => group.Last());
-            var now = DateTime.UtcNow;
+            var adjustments = new List<(int BranchId, int Delta)>();
 
             foreach (var targetBranchId in branchIds)
             {
@@ -533,25 +559,46 @@ public sealed class PartsCatalogService : IPartsCatalogService
                 }
 
                 inputs.TryGetValue(targetBranchId, out var input);
+                byBranch.TryGetValue(targetBranchId, out var stock);
 
-                if (byBranch.TryGetValue(targetBranchId, out var stock))
+                var currentQuantity = stock?.QuantityOnHand ?? 0;
+                var targetQuantity = input is null
+                    ? currentQuantity
+                    : Math.Max(0, input.QuantityOnHand);
+
+                if (targetQuantity != currentQuantity)
                 {
-                    stock.QuantityOnHand = Math.Max(0, input?.QuantityOnHand ?? stock.QuantityOnHand);
-                    stock.ReorderLevel = Math.Max(0, input?.ReorderLevel ?? stock.ReorderLevel);
-                    stock.UpdatedAt = now;
-                    continue;
+                    adjustments.Add((targetBranchId, targetQuantity - currentQuantity));
                 }
 
-                dbContext.PartStocks.Add(new PartStock
-                {
-                    PartId = id,
-                    BranchId = targetBranchId,
-                    QuantityOnHand = Math.Max(0, input?.QuantityOnHand ?? 0),
-                    ReorderLevel = Math.Max(0, input?.ReorderLevel ?? 0),
-                    CreatedAt = now,
-                    UpdatedAt = now
-                });
+                await _stockService.ConfigureStockAsync(
+                    dbContext,
+                    targetBranchId,
+                    id,
+                    input is null
+                        ? stock?.ReorderLevel ?? 0
+                        : Math.Max(0, input.ReorderLevel),
+                    cancellationToken);
             }
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+
+            foreach (var (targetBranchId, delta) in adjustments)
+            {
+                await _stockService.PostAsync(
+                    dbContext,
+                    new StockMovementRequest(
+                        targetBranchId,
+                        id,
+                        MovementType.Adjustment,
+                        delta,
+                        StockReferenceType.None,
+                        null,
+                        "Catalog stock update"),
+                    cancellationToken);
+            }
+
+            await dbContext.SaveChangesAsync(cancellationToken);
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);

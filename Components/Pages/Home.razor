@@ -1,36 +1,399 @@
-ï»¿@page "/"
+@page "/"
 @attribute [Authorize]
+@using System.Globalization
+@using AutoServe.Entities.RepairOrder
+@using AutoServe.Services.Dashboard
+@inject IDashboardService DashboardService
+@inject ICurrentUser CurrentUser
 
 <AuthorizeView>
     <Authorized>
-        <h1 class="mb-1">
-            Welcome, @context.User.FindFirst(ClaimTypes.GivenName)?.Value
-        </h1>
-        <p class="text-muted">
-            Signed in as @context.User.Identity?.Name
-            (@context.User.FindFirst(ClaimTypes.Role)?.Value)
-        </p>
+        @if (showFrontDesk)
+        {
+            <div class="fd-page">
+                <header class="fd-header">
+                    <div>
+                        <h1 class="fd-title">Front desk</h1>
+                        <p class="fd-subtitle">
+                            <span class="fd-branch">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15"
+                                     fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                                     stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M4 21V8l8-3 8 3v13" />
+                                    <path d="M9 21v-5h6v5" />
+                                    <path d="M9 11h.01M15 11h.01M9 14h.01M15 14h.01" />
+                                </svg>
+                                @(dashboard?.BranchName ?? "—") (@(dashboard?.BranchCode ?? "—"))
+                            </span>
+                            <span>@DateTime.Now.ToString("dddd, MMMM d, yyyy", CultureInfo.InvariantCulture)</span>
+                        </p>
+                    </div>
 
-        <h2 class="h4 mt-4 mb-3">Your modules</h2>
+                    <div class="fd-actions">
+                        <a class="fd-btn fd-btn-outline" href="/customers">Search customer</a>
+                        <AuthorizeView Policy="@Permissions.CheckInCreate" Context="checkIn">
+                            <Authorized>
+                                <a class="fd-btn fd-btn-primary" href="/check-in">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                                         fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                         stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M12 5v14M5 12h14" />
+                                    </svg>
+                                    New check-in
+                                </a>
+                            </Authorized>
+                        </AuthorizeView>
+                    </div>
+                </header>
 
-        <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
-            @foreach (var item in NavigationCatalog.Items
-                .Where(item => context.User.HasClaim(PermissionClaims.Type, item.RequiredPermission)))
-            {
-                <div class="col">
-                    <div class="card h-100 shadow-sm">
-                        <div class="card-body">
-                            <h3 class="h5 card-title">@item.Label</h3>
-                            <p class="card-text text-muted">@item.Description</p>
-                        </div>
-                        <div class="card-footer bg-transparent border-0 pt-0">
-                            <a class="btn btn-sm btn-outline-primary" href="@item.Href">
-                                Open @item.Label
-                            </a>
+                @if (isLoading)
+                {
+                    <div class="fd-state" role="status">
+                        <span class="fd-spinner" aria-hidden="true"></span>
+                        <span>Loading the front desk...</span>
+                    </div>
+                }
+                else if (dashboard is null)
+                {
+                    <div class="fd-error" role="alert">
+                        @(errorMessage ?? "The front desk could not be loaded.")
+                    </div>
+                }
+                else
+                {
+                    <div class="fd-stats">
+                        <section class="fd-stat">
+                            <span class="fd-stat-label">Open repair orders</span>
+                            <strong class="fd-stat-value">@dashboard.Stats.OpenRepairOrders</strong>
+                            <span class="fd-stat-note">Not yet completed</span>
+                        </section>
+                        <section class="fd-stat">
+                            <span class="fd-stat-label">Waiting for job card</span>
+                            <strong class="fd-stat-value">@dashboard.Stats.WaitingForJobCard</strong>
+                            <span class="fd-stat-note">Pending Inspection</span>
+                        </section>
+                        <section class="fd-stat">
+                            <span class="fd-stat-label">Estimates to price</span>
+                            <strong class="fd-stat-value">@dashboard.Stats.EstimatesToPrice</strong>
+                            <span class="fd-stat-note">Awaiting Estimate</span>
+                        </section>
+                        <section class="fd-stat">
+                            <span class="fd-stat-label">Waiting for customer</span>
+                            <strong class="fd-stat-value">@dashboard.Stats.WaitingForCustomer</strong>
+                            <span class="fd-stat-note">
+                                @(dashboard.Stats.WaitingOverThreeDays > 0
+                                    ? $"{dashboard.Stats.WaitingOverThreeDays} with no answer for 3+ days"
+                                    : "Sent, no answer yet")
+                            </span>
+                        </section>
+                    </div>
+
+                    <div class="fd-layout">
+                        <section class="fd-attention">
+                            <div class="fd-section-head">
+                                <h2 class="fd-section-title">Needs your attention</h2>
+                                <p class="fd-section-copy">The next step for each repair order, oldest first.</p>
+                            </div>
+
+                            <div class="fd-attention-grid">
+                                <article class="fd-card">
+                                    <header class="fd-card-head">
+                                        <h3>Job card to encode <span class="fd-count">@dashboard.JobCardsToEncode.Total</span></h3>
+                                        <a class="fd-viewall" href="/repair-orders">View all</a>
+                                    </header>
+                                    @if (dashboard.JobCardsToEncode.Total == 0)
+                                    {
+                                        <p class="fd-empty">Nothing waiting for a job card.</p>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var item in dashboard.JobCardsToEncode.Items)
+                                        {
+                                            <div class="fd-row">
+                                                <div class="fd-row-info">
+                                                    <p class="fd-row-title"><strong>@item.RoNumber</strong> · @item.CustomerName</p>
+                                                    <p class="fd-row-meta">@item.VehicleSummary</p>
+                                                    <p class="fd-row-meta">Technician: @item.TechnicianName</p>
+                                                    <p class="fd-row-note">Checked in @RelativeTime(item.CreatedAt)</p>
+                                                </div>
+                                                <a class="fd-row-btn" href="/repair-orders/@item.RepairOrderId/job-card">
+                                                    Encode job card
+                                                </a>
+                                            </div>
+                                        }
+                                    }
+                                </article>
+
+                                <article class="fd-card">
+                                    <header class="fd-card-head">
+                                        <h3>Estimates to price <span class="fd-count">@dashboard.EstimatesToPrice.Total</span></h3>
+                                        <a class="fd-viewall" href="/estimates">View all</a>
+                                    </header>
+                                    @if (dashboard.EstimatesToPrice.Total == 0)
+                                    {
+                                        <p class="fd-empty">Nothing waiting for pricing.</p>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var item in dashboard.EstimatesToPrice.Items)
+                                        {
+                                            <div class="fd-row">
+                                                <div class="fd-row-info">
+                                                    <p class="fd-row-title"><strong>@item.RoNumber</strong> · @item.CustomerName</p>
+                                                    <p class="fd-row-meta">@item.VehicleSummary</p>
+                                                    <p class="fd-row-note">Job card encoded @RelativeTime(item.UpdatedAt)</p>
+                                                </div>
+                                                <a class="fd-row-btn" href="/estimates/@item.RepairOrderId">
+                                                    Price estimate
+                                                </a>
+                                            </div>
+                                        }
+                                    }
+                                </article>
+
+                                <article class="fd-card">
+                                    <header class="fd-card-head">
+                                        <h3>Waiting for the customer <span class="fd-count">@dashboard.WaitingForCustomer.Total</span></h3>
+                                        <a class="fd-viewall" href="/estimates">View all</a>
+                                    </header>
+                                    @if (dashboard.WaitingForCustomer.Total == 0)
+                                    {
+                                        <p class="fd-empty">No estimates are waiting for an answer.</p>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var item in dashboard.WaitingForCustomer.Items)
+                                        {
+                                            <div class="fd-row">
+                                                <div class="fd-row-info">
+                                                    <p class="fd-row-title"><strong>@item.RoNumber</strong> · @item.CustomerName</p>
+                                                    <p class="fd-row-meta">
+                                                        @item.VehicleSummary
+                                                        @if (item.EstimateTotal is { } total)
+                                                        {
+                                                            <text> · Estimate ?@total.ToString("N2", CultureInfo.InvariantCulture)</text>
+                                                        }
+                                                    </p>
+                                                    <p class="fd-row-note">@WaitingNote(item)</p>
+                                                </div>
+                                                <a class="fd-row-btn" href="/estimates/@item.RepairOrderId">
+                                                    Record response
+                                                </a>
+                                            </div>
+                                        }
+                                    }
+                                </article>
+
+                                <article class="fd-card">
+                                    <header class="fd-card-head">
+                                        <h3>Customer follow-ups <span class="fd-count">@dashboard.CustomerFollowUps.Total</span></h3>
+                                        <a class="fd-viewall" href="/estimates">View all</a>
+                                    </header>
+                                    @if (dashboard.CustomerFollowUps.Total == 0)
+                                    {
+                                        <p class="fd-empty">No follow-ups are scheduled.</p>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var item in dashboard.CustomerFollowUps.Items)
+                                        {
+                                            <div class="fd-row">
+                                                <div class="fd-row-info">
+                                                    <p class="fd-row-title"><strong>@item.RoNumber</strong> · @item.CustomerName</p>
+                                                    <p class="fd-row-meta">@item.VehicleSummary</p>
+                                                    <p class="fd-row-note">
+                                                        @(item.FollowUpDate is { } followUp
+                                                            ? $"On hold. Follow up on {followUp.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)}."
+                                                            : "On hold. Follow-up date not set.")
+                                                    </p>
+                                                </div>
+                                                <a class="fd-row-btn" href="/estimates/@item.RepairOrderId">
+                                                    Open
+                                                </a>
+                                            </div>
+                                        }
+                                    }
+                                </article>
+                            </div>
+                        </section>
+
+                        <aside class="fd-side">
+                            <section class="fd-card fd-side-card">
+                                <header class="fd-side-head">
+                                    <h2>Open repair orders by status</h2>
+                                    <p>@dashboard.Stats.OpenRepairOrders open at @dashboard.BranchName</p>
+                                </header>
+                                <div class="fd-bars">
+                                    @foreach (var bar in dashboard.OpenByStatus)
+                                    {
+                                        var width = dashboard.Stats.OpenRepairOrders == 0
+                                            ? 0
+                                            : (int)Math.Round(bar.Count * 100d / dashboard.Stats.OpenRepairOrders);
+                                        <div class="fd-bar-row">
+                                            <div class="fd-bar-label">
+                                                <span>@bar.Label</span>
+                                                <strong>@bar.Count</strong>
+                                            </div>
+                                            <div class="fd-bar-track">
+                                                <span class="fd-bar-fill fd-bar-@bar.Status" style="width:@(width)%"></span>
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+                            </section>
+
+                            <section class="fd-card fd-side-card">
+                                <header class="fd-side-head">
+                                    <h2>Today at the front desk</h2>
+                                </header>
+                                @if (dashboard.TodayActivity.Count == 0)
+                                {
+                                    <p class="fd-empty">No activity recorded today.</p>
+                                }
+                                else
+                                {
+                                    <ul class="fd-activity">
+                                        @foreach (var activity in dashboard.TodayActivity)
+                                        {
+                                            <li class="fd-activity-item">
+                                                <span class="fd-dot fd-dot-@activity.Kind" aria-hidden="true"></span>
+                                                <div>
+                                                    <p class="fd-activity-title">@activity.Title</p>
+                                                    <p class="fd-activity-detail">@activity.Detail</p>
+                                                    <span class="fd-activity-time">@RelativeTime(activity.CreatedAt)</span>
+                                                </div>
+                                            </li>
+                                        }
+                                    </ul>
+                                }
+                            </section>
+                        </aside>
+                    </div>
+                }
+            </div>
+        }
+        else
+        {
+            <h1 class="mb-1">
+                Welcome, @context.User.FindFirst(ClaimTypes.GivenName)?.Value
+            </h1>
+            <p class="text-muted">
+                Signed in as @context.User.Identity?.Name
+                (@context.User.FindFirst(ClaimTypes.Role)?.Value)
+            </p>
+
+            <h2 class="h4 mt-4 mb-3">Your modules</h2>
+
+            <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
+                @foreach (var item in NavigationCatalog.Items
+                    .Where(item => context.User.HasClaim(PermissionClaims.Type, item.RequiredPermission)))
+                {
+                    <div class="col">
+                        <div class="card h-100 shadow-sm">
+                            <div class="card-body">
+                                <h3 class="h5 card-title">@item.Label</h3>
+                                <p class="card-text text-muted">@item.Description</p>
+                            </div>
+                            <div class="card-footer bg-transparent border-0 pt-0">
+                                <a class="btn btn-sm btn-outline-primary" href="@item.Href">
+                                    Open @item.Label
+                                </a>
+                            </div>
                         </div>
                     </div>
-                </div>
-            }
-        </div>
+                }
+            </div>
+        }
     </Authorized>
 </AuthorizeView>
+
+@code {
+    private FrontDeskDashboard? dashboard;
+    private bool showFrontDesk;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        showFrontDesk = CurrentUser.HasPermission(Permissions.DashboardView)
+            && CurrentUser.HasPermission(Permissions.RepairOrdersView)
+            && CurrentUser.HasPermission(Permissions.EstimatesView);
+
+        if (!showFrontDesk)
+        {
+            isLoading = false;
+            return;
+        }
+
+        try
+        {
+            dashboard = await DashboardService.GetFrontDeskAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The front desk could not be loaded. Please try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static string WaitingNote(FrontDeskItem item)
+    {
+        if (item.SentAt is not { } sentAt)
+        {
+            return "Estimate sent to the customer.";
+        }
+
+        var sent = sentAt.Kind == DateTimeKind.Utc
+            ? sentAt
+            : DateTime.SpecifyKind(sentAt, DateTimeKind.Utc);
+        var days = (int)(DateTime.UtcNow - sent).TotalDays;
+
+        if (days <= 0)
+        {
+            return $"Sent {RelativeTime(sentAt)}.";
+        }
+
+        return days == 1
+            ? "No answer for 1 day. Call the customer."
+            : $"No answer for {days} days. Call the customer.";
+    }
+
+    private static string RelativeTime(DateTime value)
+    {
+        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
+        var delta = DateTime.Now - local;
+
+        if (delta < TimeSpan.Zero)
+        {
+            delta = TimeSpan.Zero;
+        }
+
+        if (delta.TotalMinutes < 1)
+        {
+            return "just now";
+        }
+
+        if (delta.TotalMinutes < 60)
+        {
+            var minutes = (int)delta.TotalMinutes;
+            return minutes == 1 ? "1 minute ago" : $"{minutes} minutes ago";
+        }
+
+        if (delta.TotalHours < 24)
+        {
+            var hours = (int)delta.TotalHours;
+            return hours == 1 ? "1 hour ago" : $"{hours} hours ago";
+        }
+
+        if (delta.TotalDays < 2)
+        {
+            return "yesterday";
+        }
+
+        return $"{(int)delta.TotalDays} days ago";
+    }
+}

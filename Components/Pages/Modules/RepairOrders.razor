@@ -1,74 +1,427 @@
 @page "/repair-orders"
 @attribute [Authorize(Policy = Permissions.RepairOrdersView)]
+@using System
+@using AutoServe.Entities.Customer
+@using AutoServe.Entities.RepairOrder
 @using AutoServe.Services.RepairOrders
 @inject IRepairOrderService RepairOrderService
+@inject ICurrentUser CurrentUser
 
-<div class="ro-page">
-    <header class="ro-header">
+<div class="rol-page">
+    <header class="rol-header">
         <div>
-            <h1 class="ro-title">Repair orders</h1>
-            <p class="ro-subtitle">Open a repair order to view its job card and workflow actions.</p>
+            <h1 class="rol-title">Repair orders</h1>
+            <p class="rol-subtitle">
+                <span class="rol-branch">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4 21V8l8-3 8 3v13" />
+                        <path d="M9 21v-5h6v5" />
+                        <path d="M9 11h.01M15 11h.01M9 14h.01M15 14h.01" />
+                    </svg>
+                    @(context?.BranchName ?? "—") (@(context?.BranchCode ?? "—"))
+                </span>
+                <span>Open a repair order to continue the job.</span>
+            </p>
         </div>
+
         <AuthorizeView Policy="@Permissions.RepairOrdersCreate">
-            <a class="btn btn-primary" href="/check-in">Create repair order</a>
+            <Authorized>
+                <a class="rol-btn rol-btn-primary rol-add" href="/check-in">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                         fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 5v14M5 12h14" />
+                    </svg>
+                    New check-in
+                </a>
+            </Authorized>
         </AuthorizeView>
     </header>
 
-    @if (isLoading)
-    {
-        <div class="alert alert-secondary">Loading repair orders...</div>
-    }
-    else if (!string.IsNullOrWhiteSpace(errorMessage))
-    {
-        <div class="alert alert-danger" role="alert">@errorMessage</div>
-    }
-    else if (repairOrders.Count == 0)
-    {
-        <div class="card"><div class="card-body text-center text-muted">No repair orders found in this branch.</div></div>
-    }
-    else
-    {
-        <div class="card ro-table-card">
-            <div class="table-responsive">
-                <table class="table align-middle mb-0">
-                    <thead><tr><th>Repair order</th><th>Customer</th><th>Vehicle</th><th>Status</th><th>Created</th><th></th></tr></thead>
-                    <tbody>
-                        @foreach (var order in repairOrders)
-                        {
-                            <tr>
-                                <td><strong>@order.RoNumber</strong></td>
-                                <td>@order.CustomerName</td>
-                                <td>@order.VehicleSummary</td>
-                                <td><span class="ro-status ro-status-@order.Status">@order.StatusText</span></td>
-                                <td>@order.CreatedAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt")</td>
-                                <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="/repair-orders/@order.Id">Open</a></td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
+    <div class="rol-stats">
+        <section class="rol-stat">
+            <span class="rol-stat-label">Open repair orders</span>
+            <strong class="rol-stat-value">@(context?.Stats.Open ?? 0)</strong>
+            <span class="rol-stat-note">Not yet completed</span>
+        </section>
+        <section class="rol-stat">
+            <span class="rol-stat-label">Waiting for job card</span>
+            <strong class="rol-stat-value">@(context?.Stats.WaitingForJobCard ?? 0)</strong>
+            <span class="rol-stat-note">Pending Inspection</span>
+        </section>
+        <section class="rol-stat">
+            <span class="rol-stat-label">Needs an estimate</span>
+            <strong class="rol-stat-value">@(context?.Stats.NeedsEstimate ?? 0)</strong>
+            <span class="rol-stat-note">Awaiting Estimate</span>
+        </section>
+        <section class="rol-stat">
+            <span class="rol-stat-label">Waiting for customer</span>
+            <strong class="rol-stat-value">@(context?.Stats.WaitingForCustomer ?? 0)</strong>
+            <span class="rol-stat-note">Estimate Sent</span>
+        </section>
+    </div>
+
+    <section class="rol-card">
+        <div class="rol-tabs" role="tablist" aria-label="Filter repair orders by status">
+            @foreach (var tab in StatusTabs)
+            {
+                var isActive = statusFilter == tab.Status;
+                <button type="button" class="rol-tab @(isActive ? "is-active" : string.Empty)"
+                        role="tab" aria-selected="@isActive"
+                        @onclick="() => SelectStatusAsync(tab.Status)">
+                    @tab.Label
+                    <span class="rol-tab-count">@CountFor(tab.Status)</span>
+                </button>
+            }
+        </div>
+
+        <div class="rol-filters">
+            <div class="rol-filter rol-filter-search">
+                <label class="rol-label" for="roSearch">Search</label>
+                <div class="rol-search">
+                    <svg class="rol-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5" />
+                        <path d="M15.8 15.8 21 21" />
+                    </svg>
+                    <input id="roSearch" class="rol-input rol-search-input" type="search"
+                           placeholder="RO number, customer or plate number"
+                           @bind="search" @bind:event="oninput" @bind:after="ResetAndLoadAsync" />
+                </div>
+            </div>
+
+            <div class="rol-filter">
+                <label class="rol-label" for="roTechnicianFilter">Technician</label>
+                <select id="roTechnicianFilter" class="rol-input rol-select"
+                        @bind="technicianFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="">All technicians</option>
+                    @foreach (var technician in context?.Technicians ?? Array.Empty<RepairOrderTechnicianOption>())
+                    {
+                        <option value="@technician.Id">@technician.FullName</option>
+                    }
+                </select>
             </div>
         </div>
-    }
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="rol-error" role="alert">@errorMessage</div>
+        }
+
+        <div class="rol-table-scroll">
+            <table class="rol-table">
+                <thead>
+                    <tr>
+                        <th>RO number</th>
+                        <th>Customer</th>
+                        <th>Vehicle</th>
+                        <th>Technician</th>
+                        <th>Status</th>
+                        @if (canViewCosts)
+                        {
+                            <th class="rol-num">Estimate total</th>
+                        }
+                        <th>Updated</th>
+                        <th class="rol-actions-col"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (isLoading)
+                    {
+                        <tr>
+                            <td colspan="@ColumnCount" class="rol-empty" role="status">
+                                <span class="rol-loading">
+                                    <span class="rol-spinner" aria-hidden="true"></span>
+                                    <span>Loading repair orders...</span>
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                    else if (result is null || result.Items.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="@ColumnCount" class="rol-empty">
+                                @(statusFilter is null && string.IsNullOrWhiteSpace(search) && string.IsNullOrWhiteSpace(technicianFilter)
+                                    ? "No repair orders found in this branch."
+                                    : "No repair orders match your filters.")
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var row in result.Items)
+                        {
+                            <tr>
+                                <td class="rol-ro">@row.RoNumber</td>
+                                <td>
+                                    <span class="rol-customer-name">@row.CustomerName</span>
+                                    <span class="rol-customer-type">@(row.CustomerType == CustomerType.Company ? "Company" : "Individual")</span>
+                                </td>
+                                <td>
+                                    <span class="rol-vehicle-plate">@row.VehiclePlate</span>
+                                    @if (!string.IsNullOrWhiteSpace(VehicleLine(row)))
+                                    {
+                                        <span class="rol-vehicle-make">@VehicleLine(row)</span>
+                                    }
+                                    @if (row.VehicleModelYear > 0)
+                                    {
+                                        <span class="rol-vehicle-year">@row.VehicleModelYear</span>
+                                    }
+                                </td>
+                                <td>
+                                    <span class="rol-technician-name">@row.TechnicianName</span>
+                                    @if (row.TechnicianNo != "—")
+                                    {
+                                        <span class="rol-technician-no">@row.TechnicianNo</span>
+                                    }
+                                </td>
+                                <td>
+                                    <span class="rol-status rol-status-@row.Status">@row.StatusText</span>
+                                </td>
+                                @if (canViewCosts)
+                                {
+                                    <td class="rol-num">
+                                        @(row.EstimateTotal is null ? "—" : $"₱{row.EstimateTotal.Value.ToString("N2")}")
+                                    </td>
+                                }
+                                <td class="rol-updated">@RelativeTime(row.UpdatedAt)</td>
+                                <td class="rol-row-actions">
+                                    @if (ContextActionLabel(row.Status) is { } actionLabel)
+                                    {
+                                        <AuthorizeView Policy="@ContextActionPermission(row.Status)">
+                                            <Authorized>
+                                                <a class="rol-btn rol-btn-navy rol-btn-sm"
+                                                   href="@ContextActionHref(row)">@actionLabel</a>
+                                            </Authorized>
+                                        </AuthorizeView>
+                                    }
+                                    <a class="rol-btn rol-btn-secondary rol-btn-sm" href="/repair-orders/@row.Id">Open</a>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="rol-footer">
+            <span class="rol-showing">
+                Showing @StartItem to @EndItem of @(result?.TotalCount ?? 0) repair orders
+            </span>
+
+            <div class="rol-pager">
+                <button type="button" class="rol-btn rol-btn-secondary rol-btn-sm"
+                        disabled="@(result is null || page <= 1 || isLoading)"
+                        @onclick="() => ChangePageAsync(-1)">
+                    Previous
+                </button>
+                <button type="button" class="rol-btn rol-btn-secondary rol-btn-sm"
+                        disabled="@(result is null || page >= TotalPages || isLoading)"
+                        @onclick="() => ChangePageAsync(1)">
+                    Next
+                </button>
+            </div>
+        </div>
+    </section>
 </div>
 
 @code {
-    private IReadOnlyList<RepairOrderListRow> repairOrders = Array.Empty<RepairOrderListRow>();
+    private const int PageSize = 10;
+
+    private static readonly (int? Status, string Label)[] StatusTabs =
+    {
+        (null, "All"),
+        ((int)RepairOrderStatus.PendingInspection, "Pending Inspection"),
+        ((int)RepairOrderStatus.AwaitingEstimate, "Awaiting Estimate"),
+        ((int)RepairOrderStatus.EstimateSent, "Estimate Sent"),
+        ((int)RepairOrderStatus.Approved, "Approved"),
+        ((int)RepairOrderStatus.OnHold, "On Hold"),
+        ((int)RepairOrderStatus.Declined, "Declined"),
+        ((int)RepairOrderStatus.Cancelled, "Cancelled"),
+        ((int)RepairOrderStatus.Diagnosing, "Diagnosing"),
+        // ((int)RepairOrderStatus.AwaitingParts, "Awaiting Parts"),
+        ((int)RepairOrderStatus.InProgress, "In Progress"),
+        ((int)RepairOrderStatus.Completed, "Completed")
+    };
+
+    private RepairOrderListContext? context;
+    private RepairOrderPage? result;
+    private string search = string.Empty;
+    private string technicianFilter = string.Empty;
+    private int? statusFilter;
+    private int page = 1;
     private bool isLoading = true;
+    private bool canViewCosts;
     private string? errorMessage;
+    private int loadVersion;
+
+    private int ColumnCount => canViewCosts ? 8 : 7;
+
+    private int StartItem => result is null || result.TotalCount == 0
+        ? 0
+        : ((page - 1) * PageSize) + 1;
+
+    private int EndItem => result is null
+        ? 0
+        : Math.Min(page * PageSize, result.TotalCount);
+
+    private int TotalPages => result is null || result.TotalCount == 0
+        ? 1
+        : (int)Math.Ceiling(result.TotalCount / (double)PageSize);
 
     protected override async Task OnInitializedAsync()
     {
+        canViewCosts = CurrentUser.HasPermission(Permissions.RepairOrdersViewCosts)
+            || CurrentUser.HasPermission(Permissions.EstimatesViewCosts);
+
         try
         {
-            repairOrders = await RepairOrderService.GetListAsync();
+            context = await RepairOrderService.GetListContextAsync();
         }
         catch (Exception exception)
         {
-            errorMessage = exception.Message;
+            System.Diagnostics.Debug.WriteLine(exception);
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task SelectStatusAsync(int? status)
+    {
+        statusFilter = status;
+        page = 1;
+        await LoadAsync();
+    }
+
+    private async Task ResetAndLoadAsync()
+    {
+        page = 1;
+        await LoadAsync();
+    }
+
+    private async Task ChangePageAsync(int delta)
+    {
+        var target = page + delta;
+
+        if (target < 1 || target > TotalPages)
+        {
+            return;
+        }
+
+        page = target;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var version = ++loadVersion;
+
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var filter = new RepairOrderListFilter(
+                search,
+                statusFilter,
+                int.TryParse(technicianFilter, out var technicianId) ? technicianId : null,
+                page,
+                PageSize);
+
+            var loaded = await RepairOrderService.GetPageAsync(filter);
+
+            if (version != loadVersion)
+            {
+                return;
+            }
+
+            result = loaded;
+        }
+        catch (Exception exception)
+        {
+            if (version != loadVersion)
+            {
+                return;
+            }
+
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "Repair orders could not be loaded. Please try again.";
         }
         finally
         {
-            isLoading = false;
+            if (version == loadVersion)
+            {
+                isLoading = false;
+            }
         }
+    }
+
+    private int CountFor(int? status) => status is null
+        ? context?.TotalCount ?? 0
+        : context?.StatusCounts.TryGetValue(status.Value, out var count) == true
+            ? count
+            : 0;
+
+    private static string VehicleLine(RepairOrderListRow row) =>
+        string.Join(" ", new[] { row.VehicleMake, row.VehicleModel }
+            .Where(value => !string.IsNullOrWhiteSpace(value)));
+
+    private static string? ContextActionLabel(int status) => (RepairOrderStatus)status switch
+    {
+        RepairOrderStatus.PendingInspection or RepairOrderStatus.Diagnosing => "Encode job card",
+        RepairOrderStatus.AwaitingEstimate => "Price estimate",
+        RepairOrderStatus.EstimateSent => "Record response",
+        _ => null
+    };
+
+    private static string ContextActionHref(RepairOrderListRow row) => (RepairOrderStatus)row.Status switch
+    {
+        RepairOrderStatus.AwaitingEstimate or RepairOrderStatus.EstimateSent => $"/estimates/{row.Id}",
+        _ => $"/repair-orders/{row.Id}/job-card"
+    };
+
+    private static string ContextActionPermission(int status) => (RepairOrderStatus)status switch
+    {
+        RepairOrderStatus.PendingInspection or RepairOrderStatus.Diagnosing => Permissions.RepairOrdersRecordWork,
+        RepairOrderStatus.AwaitingEstimate => Permissions.EstimatesPrice,
+        _ => Permissions.EstimatesApprove
+    };
+
+    private static string RelativeTime(DateTime updatedAt)
+    {
+        var local = updatedAt.Kind == DateTimeKind.Utc ? updatedAt.ToLocalTime() : updatedAt;
+        var delta = DateTime.Now - local;
+
+        if (delta < TimeSpan.Zero)
+        {
+            delta = TimeSpan.Zero;
+        }
+
+        if (delta.TotalMinutes < 1)
+        {
+            return "Just now";
+        }
+
+        if (delta.TotalMinutes < 60)
+        {
+            var minutes = (int)delta.TotalMinutes;
+            return minutes == 1 ? "1 min ago" : $"{minutes} min ago";
+        }
+
+        if (delta.TotalHours < 24)
+        {
+            var hours = (int)delta.TotalHours;
+            return hours == 1 ? "1 hr ago" : $"{hours} hrs ago";
+        }
+
+        if (delta.TotalDays < 2)
+        {
+            return "Yesterday";
+        }
+
+        return $"{(int)delta.TotalDays} days ago";
     }
 }

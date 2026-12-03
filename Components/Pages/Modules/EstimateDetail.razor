@@ -1,0 +1,873 @@
+@page "/estimates/{Id:int}"
+@attribute [Authorize(Policy = Permissions.EstimatesView)]
+@using System.Globalization
+@using Microsoft.AspNetCore.Components
+@using Microsoft.JSInterop
+@using AutoServe.Entities.Part
+@using AutoServe.Entities.RepairOrder
+@using AutoServe.Entities.Service
+@using AutoServe.Services.Auth
+@using AutoServe.Services.Catalog
+@using AutoServe.Services.Parts
+@using AutoServe.Services.RepairOrders
+@inject IEstimateService EstimateService
+@inject IEstimatePdfService EstimatePdfService
+@inject IServiceCatalogService ServiceCatalog
+@inject IPartsCatalogService PartsCatalog
+@inject ICurrentUser CurrentUser
+@inject IJSRuntime JS
+
+<div class="est-page">
+    @if (isLoading)
+    {
+        <div class="alert alert-secondary">Loading estimate...</div>
+    }
+    else if (estimateContext is null)
+    {
+        <div class="alert alert-danger">@(errorMessage ?? "This repair order was not found in your branch.")</div>
+        <a class="btn btn-outline-primary" href="/estimates">Back to estimates</a>
+    }
+    else
+    {
+        var estimate = estimateContext.Estimate;
+        var jobCard = estimateContext.JobCard;
+
+        <a class="est-back" href="/repair-orders/@Id">← Back to @jobCard.RepairOrder.RoNumber</a>
+
+        <header class="est-head">
+            <div class="est-title-line">
+                <h1 class="est-title">
+                    @if (estimate is null)
+                    {
+                        <text>Estimate</text>
+                    }
+                    else
+                    {
+                        <text>Estimate @estimate.EstimateNo</text>
+                    }
+                </h1>
+                @if (estimate is not null)
+                {
+                    <span class="est-chip est-chip-version">Version @estimate.VersionNo</span>
+                    <span class="est-chip @StatusClass(estimate.Status)">@estimate.Status.ToEstimateStatusText()</span>
+                }
+                else
+                {
+                    <span class="est-chip est-none">Not priced</span>
+                }
+            </div>
+            <p class="est-meta">
+                Repair order @jobCard.RepairOrder.RoNumber (@jobCard.StatusText)
+                · @jobCard.CustomerName (@jobCard.CustomerNo)
+                · @jobCard.PlateNumber
+                · @jobCard.VehicleDescription, @jobCard.ModelYear
+                · Branch: @jobCard.BranchName
+            </p>
+        </header>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="alert alert-danger" role="alert">@errorMessage</div>
+        }
+        @if (!string.IsNullOrWhiteSpace(successMessage))
+        {
+            <div class="alert alert-success" role="status">@successMessage</div>
+        }
+        @if (!string.IsNullOrWhiteSpace(warningMessage))
+        {
+            <div class="alert alert-warning" role="alert">@warningMessage</div>
+        }
+
+        @if (estimate is null)
+        {
+            <section class="est-card est-empty">
+                <h2>No estimate yet</h2>
+                <p>The technician's job card must be encoded before the estimate can be priced.</p>
+                <a class="btn btn-primary" href="/repair-orders/@Id/job-card">Open job card</a>
+            </section>
+        }
+        else
+        {
+            @if (IsRevisionDraft)
+            {
+                <section class="est-callout">
+                    <div>
+                        <h2>You are revising a sent estimate</h2>
+                        <p>
+                            The lines were copied from Version @(estimate.VersionNo - 1) and every line starts as Pending again.
+                            Version @(estimate.VersionNo - 1) stays active until you send Version @estimate.VersionNo.
+                            The customer answers the newest version, and the repair order stays the same record.
+                        </p>
+                    </div>
+                    <AuthorizeView Policy="@Permissions.EstimatesDraft">
+                        <button type="button" class="est-btn est-btn-danger-outline" disabled="@isDiscarding" @onclick="DiscardDraftAsync">
+                            @(isDiscarding ? "Discarding..." : "Discard this draft")
+                        </button>
+                    </AuthorizeView>
+                </section>
+            }
+
+            <div class="est-layout">
+                <main class="est-main">
+                    @if (IsRevision)
+                    {
+                        <section class="est-card">
+                            <div class="est-card-head">
+                                <div>
+                                    <h2>Reason for revision</h2>
+                                    <p>Required. The customer sees this on the revised estimate.</p>
+                                </div>
+                            </div>
+                            <label class="est-label" for="revisionReason">What changed and why <span class="est-required">*</span></label>
+                            @if (estimateContext.CanEdit)
+                            {
+                                <textarea id="revisionReason" class="est-input" rows="2" maxlength="255"
+                                          placeholder="e.g. Front rotors are also worn, found during brake inspection"
+                                          @bind="revisionReason"></textarea>
+                            }
+                            else
+                            {
+                                <p class="est-readonly-text">@(string.IsNullOrWhiteSpace(estimate.RevisionReason) ? "No reason recorded." : estimate.RevisionReason)</p>
+                            }
+                        </section>
+                    }
+
+                    <section class="est-card">
+                        <div class="est-card-head">
+                            <div>
+                                <h2>Labor</h2>
+                                <p>Rates start from the service catalog. You can change a rate for this job.</p>
+                            </div>
+                        </div>
+                        @if (estimateContext.LaborLines.Count == 0 && !estimateContext.CanEdit)
+                        {
+                            <div class="est-empty-line">No labor lines on this estimate.</div>
+                        }
+                        else
+                        {
+                            <div class="est-table-wrap">
+                                <table class="est-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Service</th>
+                                            <th class="num">Hours</th>
+                                            <th class="num">Rate / hr</th>
+                                            <th class="num">Line total</th>
+                                            <th>Pricing</th>
+                                            <th>Customer answer</th>
+                                            @if (estimateContext.CanEdit)
+                                            {
+                                                <th></th>
+                                            }
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @if (estimateContext.CanEdit)
+                                        {
+                                            @foreach (var line in EditableLaborLines)
+                                            {
+                                                <tr>
+                                                    <td>
+                                                        @if (line.IsCustomOrSpecial)
+                                                        {
+                                                            <input class="est-desc-input" maxlength="255" placeholder="Describe the service" @bind="line.Description" />
+                                                        }
+                                                        else
+                                                        {
+                                                            <strong class="est-line-name">@line.Description</strong>
+                                                        }
+                                                        @if (line.LineId <= 0)
+                                                        {
+                                                            <em class="est-new-tag">New</em>
+                                                        }
+                                                    </td>
+                                                    <td class="num">
+                                                        <input class="est-cell-input" type="number" min="0.01" step="0.01" placeholder="Hours" @bind="line.Quantity" />
+                                                    </td>
+                                                    <td class="num">
+                                                        <input class="est-cell-input" type="number" min="0" step="0.01" placeholder="Rate" @bind="line.UnitPrice" />
+                                                    </td>
+                                                    <td class="num est-amount">@Money(line.Quantity * (line.UnitPrice ?? 0m))</td>
+                                                    <td>
+                                                        <div class="est-line-pricing">
+                                                            @if (PriceChanged(line))
+                                                            {
+                                                                <span class="est-price-tag">Price changed</span>
+                                                            }
+                                                            @if (EditableNeedsPricing(line))
+                                                            {
+                                                                <small class="est-line-warn">Needs pricing</small>
+                                                            }
+                                                            <button type="button" class="est-link-btn"
+                                                                    @onclick="() => OpenChangePickerAsync(line)">Change</button>
+                                                        </div>
+                                                    </td>
+                                                    <td><span class="est-line-status @LineStatusClass(line.Status)">@line.Status.ToLineStatusText()</span></td>
+                                                    <td class="num">
+                                                        <button type="button" class="est-remove" title="Remove line" @onclick="() => RemoveLine(line)">×</button>
+                                                    </td>
+                                                </tr>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            @foreach (var line in estimateContext.LaborLines)
+                                            {
+                                                <tr>
+                                                    <td>
+                                                        <strong class="est-line-name">@line.Description</strong>
+                                                    </td>
+                                                    <td class="num">@line.Quantity.ToString("0.##")</td>
+                                                    <td class="num">@Money(LaborPrice(line))</td>
+                                                    <td class="num est-amount">@Money(LaborTotal(line))</td>
+                                                    <td>
+                                                        <div class="est-line-pricing">
+                                                            @if (PriceChanged(line))
+                                                            {
+                                                                <span class="est-price-tag">Price changed</span>
+                                                            }
+                                                            <span class="est-pricing @(PreviewNeedsPricing(line) ? "est-pricing-warn" : null)">@PricingLabel(line.IsCustomOrSpecial, PreviewNeedsPricing(line))</span>
+                                                        </div>
+                                                    </td>
+                                                    <td><span class="est-line-status @LineStatusClass(line.Status)">@line.Status.ToLineStatusText()</span></td>
+                                                </tr>
+                                            }
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                            @if (estimateContext.CanEdit)
+                            {
+                                <button type="button" class="est-add-btn" @onclick="() => OpenAddPickerAsync(true)">+ Add labor line</button>
+                            }
+                        }
+                    </section>
+
+                    <section class="est-card">
+                        <div class="est-card-head">
+                            <div>
+                                <h2>Parts</h2>
+                                <p>Prices start from the parts catalog. Special-order parts need a price.</p>
+                            </div>
+                        </div>
+                        @if (estimateContext.PartLines.Count == 0 && !estimateContext.CanEdit)
+                        {
+                            <div class="est-empty-line">No part lines on this estimate.</div>
+                        }
+                        else
+                        {
+                            <div class="est-table-wrap">
+                                <table class="est-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Part</th>
+                                            <th class="num">Qty</th>
+                                            <th class="num">Unit price</th>
+                                            <th class="num">Line total</th>
+                                            <th>Pricing</th>
+                                            <th>Customer answer</th>
+                                            @if (estimateContext.CanEdit)
+                                            {
+                                                <th></th>
+                                            }
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @if (estimateContext.CanEdit)
+                                        {
+                                            @foreach (var line in EditablePartLines)
+                                            {
+                                                <tr>
+                                                    <td>
+                                                        @if (line.IsCustomOrSpecial)
+                                                        {
+                                                            <input class="est-desc-input" maxlength="255" placeholder="Describe the part" @bind="line.Description" />
+                                                        }
+                                                        else
+                                                        {
+                                                            <strong class="est-line-name">@line.Description</strong>
+                                                        }
+                                                        @if (line.LineId <= 0)
+                                                        {
+                                                            <em class="est-new-tag">New</em>
+                                                        }
+                                                    </td>
+                                                    <td class="num">
+                                                        <input class="est-cell-input" type="number" min="1" step="1" placeholder="Qty" @bind="line.Quantity" />
+                                                    </td>
+                                                    <td class="num">
+                                                        <input class="est-cell-input" type="number" min="0" step="0.01" placeholder="Price" @bind="line.UnitPrice" />
+                                                    </td>
+                                                    <td class="num est-amount">@Money(line.Quantity * (line.UnitPrice ?? 0m))</td>
+                                                    <td>
+                                                        <div class="est-line-pricing">
+                                                            @if (PriceChanged(line))
+                                                            {
+                                                                <span class="est-price-tag">Price changed</span>
+                                                            }
+                                                            @if (EditableNeedsPricing(line))
+                                                            {
+                                                                <small class="est-line-warn">Needs pricing</small>
+                                                            }
+                                                            <button type="button" class="est-link-btn"
+                                                                    @onclick="() => OpenChangePickerAsync(line)">Change</button>
+                                                        </div>
+                                                    </td>
+                                                    <td><span class="est-line-status @LineStatusClass(line.Status)">@line.Status.ToLineStatusText()</span></td>
+                                                    <td class="num">
+                                                        <button type="button" class="est-remove" title="Remove line" @onclick="() => RemoveLine(line)">×</button>
+                                                    </td>
+                                                </tr>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            @foreach (var line in estimateContext.PartLines)
+                                            {
+                                                <tr>
+                                                    <td>
+                                                        <strong class="est-line-name">@line.Description</strong>
+                                                    </td>
+                                                    <td class="num">@line.Quantity.ToString("0")</td>
+                                                    <td class="num">@Money(PartPrice(line))</td>
+                                                    <td class="num est-amount">@Money(PartTotal(line))</td>
+                                                    <td>
+                                                        <div class="est-line-pricing">
+                                                            @if (PriceChanged(line))
+                                                            {
+                                                                <span class="est-price-tag">Price changed</span>
+                                                            }
+                                                            <span class="est-pricing @(PreviewNeedsPricing(line) ? "est-pricing-warn" : null)">@PricingLabel(line.IsCustomOrSpecial, PreviewNeedsPricing(line))</span>
+                                                        </div>
+                                                    </td>
+                                                    <td><span class="est-line-status @LineStatusClass(line.Status)">@line.Status.ToLineStatusText()</span></td>
+                                                </tr>
+                                            }
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                            @if (estimateContext.CanEdit)
+                            {
+                                <button type="button" class="est-add-btn" @onclick="() => OpenAddPickerAsync(false)">+ Add part line</button>
+                            }
+                        }
+                    </section>
+
+                    <section class="est-card">
+                        <div class="est-card-head">
+                            <div>
+                                <h2>Discount</h2>
+                                <p>Optional. A reason is required for any discount. Over @EstimatePolicy.DiscountApprovalPercent.ToString("0.##")% of the subtotal also needs the Branch Manager's approval before sending.</p>
+                            </div>
+                        </div>
+                        <div class="est-discount-grid">
+                            <div class="est-field">
+                                <label class="est-label" for="discount">Discount amount (optional)</label>
+                                <div class="est-input-prefix">
+                                    <span>₱</span>
+                                    <input id="discount" type="number" min="0" step="0.01"
+                                           disabled="@(!estimateContext.CanEdit)" @bind="discount" />
+                                </div>
+                            </div>
+                            <div class="est-field">
+                                <label class="est-label" for="discountReason">Reason</label>
+                                <input id="discountReason" class="est-input" maxlength="255"
+                                       placeholder="e.g. Loyal customer, repeat job"
+                                       disabled="@(!estimateContext.CanEdit)" @bind="discountReason" />
+                            </div>
+                        </div>
+                        @if (DiscountNeedsApproval)
+                        {
+                            <div class="alert alert-warning mt-3 mb-0">This discount is applied to the draft, but sending is blocked until a Branch Manager approves it.</div>
+                        }
+                    </section>
+
+                    @if (versionDiff is not null && PreviousVersion is not null)
+                    {
+                        <section class="est-card">
+                            <div class="est-card-head">
+                                <div>
+                                    <h2>Changes from Version @versionDiff.FromVersion</h2>
+                                    <p>Worked out automatically by comparing the lines. The customer sees this list.</p>
+                                </div>
+                            </div>
+                            @{
+                                var changeRows = ChangeRows().ToList();
+                            }
+                            @if (changeRows.Count == 0)
+                            {
+                                <p class="est-empty-line">No line changes from Version @versionDiff.FromVersion.</p>
+                            }
+                            else
+                            {
+                                <ul class="est-change-list">
+                                    @foreach (var row in changeRows)
+                                    {
+                                        <li>
+                                            <span class="est-change-tag @ChangeTagClass(row.ChangeType)">@row.ChangeType</span>
+                                            <span class="est-change-body">
+                                                <strong>@ChangeTitle(row)</strong>
+                                                <small>@ChangeDetail(row)</small>
+                                            </span>
+                                            @if (row.DeltaAmount is not null)
+                                            {
+                                                <span class="est-change-amount @(row.DeltaAmount < 0 ? "is-down" : "is-up")">@DeltaMoney(row.DeltaAmount)</span>
+                                            }
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                            <div class="est-change-summary">
+                                <div><span>Version @versionDiff.FromVersion total (sent)</span><strong>@Money(PreviousVersion.TotalAmount)</strong></div>
+                                <div><span>Version @versionDiff.ToVersion total</span><strong>@Money(Total)</strong></div>
+                                <div><span>Difference</span><strong>@DeltaMoney(Total - PreviousVersion.TotalAmount)</strong></div>
+                            </div>
+                        </section>
+                    }
+                </main>
+
+                <aside class="est-aside">
+                    <section class="est-card est-totals">
+                        <h2>Estimate totals</h2>
+                        <div class="est-total-row"><span>Labor subtotal</span><strong>@Money(LaborSubtotal)</strong></div>
+                        <div class="est-total-row"><span>Parts subtotal</span><strong>@Money(PartsSubtotal)</strong></div>
+                        <div class="est-total-row"><span>Subtotal</span><strong>@Money(Subtotal)</strong></div>
+                        <div class="est-total-row"><span>Discount</span><strong>@Money(-AppliedDiscount)</strong></div>
+                        <div class="est-total-row"><span>Net before VAT</span><strong>@Money(Subtotal - AppliedDiscount)</strong></div>
+                        <div class="est-total-row"><span>VAT (@EstimatePolicy.VatRate.ToString("0.##")%)</span><strong>@Money(VatAmount)</strong></div>
+                        <div class="est-total-row est-grand-total"><span>Total</span><strong>@Money(Total)</strong></div>
+                    </section>
+
+                    @if (estimateContext.CanEdit)
+                    {
+                        <section class="est-card">
+                            <h2>Before you send</h2>
+                            <ul class="est-checklist">
+                                <li class="@(PendingPricingCount == 0 ? "is-done" : "is-blocked")">
+                                    <span class="est-check-icon">@(PendingPricingCount == 0 ? "✓" : "!")</span>
+                                    @if (PendingPricingCount == 0)
+                                    {
+                                        <text>All lines have hours or quantity and a price</text>
+                                    }
+                                    else
+                                    {
+                                        <text>@PendingPricingCount line(s) still need a price</text>
+                                    }
+                                </li>
+                                @if (IsRevision)
+                                {
+                                    <li class="@(string.IsNullOrWhiteSpace(revisionReason) ? "is-blocked" : "is-done")">
+                                        <span class="est-check-icon">@(string.IsNullOrWhiteSpace(revisionReason) ? "!" : "✓")</span>
+                                        Enter the reason for the revision
+                                    </li>
+                                }
+                                @if (versionDiff is not null && PreviousVersion is not null)
+                                {
+                                    @if (HasRevisionChanges)
+                                    {
+                                        <li class="is-done">
+                                            <span class="est-check-icon">✓</span>
+                                            @LineChangeCount change@(LineChangeCount == 1 ? "" : "s") from Version @versionDiff.FromVersion
+                                        </li>
+                                    }
+                                    else
+                                    {
+                                        <li class="is-blocked">
+                                            <span class="est-check-icon">!</span>
+                                            Make at least one change from Version @versionDiff.FromVersion
+                                        </li>
+                                    }
+                                }
+                                <li class="@(discount > 0 ? "is-note" : "is-done")">
+                                    <span class="est-check-icon">@(discount > 0 ? "!" : "✓")</span>
+                                    @(discount > 0 ? $"Discount of {Money(discount)} applied" : "No discount applied")
+                                </li>
+                                <li class="@(DiscountNeedsApproval ? "is-note" : "is-done")">
+                                    <span class="est-check-icon">@(DiscountNeedsApproval ? "!" : "✓")</span>
+                                    @(DiscountNeedsApproval ? "Branch Manager approval needed before sending" : "No manager approval needed")
+                                </li>
+                            </ul>
+
+                            <AuthorizeView Policy="@Permissions.EstimatesSend">
+                                <button type="button" class="est-btn est-btn-primary est-btn-block"
+                                        disabled="@(!CanSend)" @onclick="SendAsync">
+                                    @(isSending ? "Sending..." : IsRevision ? "Send revised estimate" : "Send estimate")
+                                </button>
+                            </AuthorizeView>
+                            @if (!CanSend)
+                            {
+                                <p class="est-footnote">Fix the items above to send.</p>
+                            }
+
+                            <AuthorizeView Policy="@Permissions.EstimatesPrice">
+                                <button type="button" class="est-btn est-btn-outline est-btn-block" disabled="@isSaving" @onclick="SaveAsync">
+                                    @(isSaving ? "Saving..." : "Save draft")
+                                </button>
+                            </AuthorizeView>
+
+                            <div class="est-secondary-actions">
+                                <button type="button" @onclick="DownloadPdfAsync" disabled="@isDownloading">@(isDownloading ? "Preparing PDF..." : "Download PDF")</button>
+                                <button type="button" @onclick="PrintAsync">Print estimate</button>
+                            </div>
+                        </section>
+                    }
+                    else
+                    {
+                        <section class="est-card est-actions">
+                            <h2>Actions</h2>
+                            <button type="button" class="est-btn est-btn-outline est-btn-block" disabled="@isDownloading" @onclick="DownloadPdfAsync">
+                                @(isDownloading ? "Preparing PDF..." : "Download PDF")
+                            </button>
+                            <button type="button" class="est-btn est-btn-outline est-btn-block" @onclick="PrintAsync">Print estimate</button>
+
+                            @if (!estimateContext.CanEdit && estimate.Status != (int)EstimateStatus.Superseded)
+                            {
+                                <AuthorizeView Policy="@Permissions.EstimatesDraft">
+                                    <hr />
+                                    @if (!showRevision)
+                                    {
+                                        <button type="button" class="est-btn est-btn-outline est-btn-block" @onclick="() => showRevision = true">
+                                            Add additional work / create revision
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <label class="est-label" for="revisionReasonNew">Reason for revision</label>
+                                        <textarea id="revisionReasonNew" class="est-input mb-2" rows="3" maxlength="255"
+                                                  placeholder="Describe the additional work or price change." @bind="revisionReason"></textarea>
+                                        <button type="button" class="est-btn est-btn-primary est-btn-block"
+                                                disabled="@(isRevising || string.IsNullOrWhiteSpace(revisionReason))" @onclick="CreateRevisionAsync">
+                                            @(isRevising ? "Creating..." : $"Create version {estimate.VersionNo + 1}")
+                                        </button>
+                                        <button type="button" class="est-btn est-btn-outline est-btn-block" @onclick="() => showRevision = false">Cancel</button>
+                                    }
+                                </AuthorizeView>
+                            }
+                        </section>
+                    }
+
+                    <section class="est-card">
+                        <h2>Versions</h2>
+                        <ul class="est-versions">
+                            @foreach (var version in estimateContext.Versions)
+                            {
+                                <li class="@VersionClass(version)">
+                                    <div class="est-version-top">
+                                        <strong>Version @version.VersionNo</strong>
+                                        <span class="est-chip @StatusClass(version.Status)">@version.StatusText</span>
+                                    </div>
+                                    <div class="est-version-meta">
+                                        <span>@(version.SentAt is null ? "Not sent" : $"Sent {version.SentAt.Value.ToLocalTime():MMM d, yyyy}")</span>
+                                        <strong>@Money(version.TotalAmount)</strong>
+                                    </div>
+                                </li>
+                            }
+                        </ul>
+                    </section>
+
+                    <section class="est-card">
+                        <h2>Repair order status history</h2>
+                        @if (estimateContext.StatusHistory.Count == 0)
+                        {
+                            <p class="est-muted-note">No status changes recorded yet.</p>
+                        }
+                        else
+                        {
+                            <ul class="est-history">
+                                @foreach (var entry in estimateContext.StatusHistory)
+                                {
+                                    <li>
+                                        <strong>@entry.StatusText</strong>
+                                        <span class="est-history-meta">@entry.ChangedByName · @entry.CreatedAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt")</span>
+                                        @if (!string.IsNullOrWhiteSpace(entry.Remarks))
+                                        {
+                                            <span class="est-history-remark">@entry.Remarks</span>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </section>
+
+                    <section class="est-card">
+                        <h2>Customer response</h2>
+
+                        @if (estimateContext.Approval.LatestApproval is { } latestApproval)
+                        {
+                            <div class="est-approval-summary">
+                                <div class="est-total-row"><span>Recorded answer</span><strong>@latestApproval.Decision</strong></div>
+                                @if (!string.IsNullOrWhiteSpace(latestApproval.ApprovedByName))
+                                {
+                                    <div class="est-total-row"><span>Approved by</span><span>@latestApproval.ApprovedByName</span></div>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(latestApproval.ApprovedByRole))
+                                {
+                                    <div class="est-total-row"><span>Role</span><span>@latestApproval.ApprovedByRole</span></div>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(latestApproval.ContactName))
+                                {
+                                    <div class="est-total-row"><span>Contact</span><span>@latestApproval.ContactName</span></div>
+                                }
+                                <div class="est-total-row"><span>Recorded by</span><span>@latestApproval.RecordedByName</span></div>
+                                <div class="est-help">@latestApproval.CreatedAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt")</div>
+                                @if (latestApproval.FollowUpDate is not null)
+                                {
+                                    <div class="est-total-row"><span>Follow-up date</span><strong>@latestApproval.FollowUpDate.Value.ToShortDateString()</strong></div>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(latestApproval.Remarks))
+                                {
+                                    <p class="est-approval-remarks">@latestApproval.Remarks</p>
+                                }
+                            </div>
+                        }
+
+                        @if (estimateContext.Approval.CanRecordDecision)
+                        {
+                            <AuthorizeView Policy="@Permissions.EstimatesApprove">
+                                <Authorized>
+                                    <div class="est-decision-form">
+                                        <label class="est-label" for="customerDecision">Customer answer</label>
+                                        <select id="customerDecision" class="est-input mb-2" @bind="decision">
+                                            <option value="@EstimateDecision.Approved">Approved</option>
+                                            <option value="@EstimateDecision.PartiallyApproved">Partially approved</option>
+                                            <option value="@EstimateDecision.Declined">Declined</option>
+                                            <option value="@EstimateDecision.NeedsTime">Needs time</option>
+                                        </select>
+
+                                        @if (estimateContext.Approval.IsCompany)
+                                        {
+                                            <div class="est-field">
+                                                <label class="est-label" for="approverName">Approver name</label>
+                                                <input id="approverName" class="est-input" maxlength="70" @bind="approverName" />
+                                            </div>
+                                            <div class="est-field">
+                                                <label class="est-label" for="approverRole">Approver role</label>
+                                                <input id="approverRole" class="est-input" maxlength="50" @bind="approverRole" placeholder="e.g. Fleet Manager" />
+                                            </div>
+                                            <div class="est-field">
+                                                <label class="est-label" for="approverContact">Company contact</label>
+                                                <select id="approverContact" class="est-input" @bind="contactId">
+                                                    <option value="">Select contact</option>
+                                                    @foreach (var contact in estimateContext.Approval.Contacts)
+                                                    {
+                                                        <option value="@contact.Id">@contact.FullName@(contact.IsPrimary ? " (Primary)" : string.Empty) · @contact.Position</option>
+                                                    }
+                                                </select>
+                                                @if (estimateContext.Approval.Contacts.Count == 0)
+                                                {
+                                                    <span class="est-help text-danger">No contact is allowed to approve repairs. Add one in the customer record first.</span>
+                                                }
+                                            </div>
+                                        }
+
+                                        @if (decision == EstimateDecision.PartiallyApproved)
+                                        {
+                                            <div class="est-decision-lines">
+                                                <p class="est-help">Mark every line as approved or declined.</p>
+                                                @foreach (var line in AllLines())
+                                                {
+                                                    <div class="est-decision-line">
+                                                        <span>@line.Description <small>@(line.IsLabor ? "Labor" : "Part")</small></span>
+                                                        <select class="est-select-inline" @bind="lineStatuses[line.Id]">
+                                                            <option value="@((int)RepairOrderLineStatus.Approved)">Approved</option>
+                                                            <option value="@((int)RepairOrderLineStatus.Declined)">Declined</option>
+                                                        </select>
+                                                    </div>
+                                                }
+                                            </div>
+                                        }
+
+                                        @if (decision == EstimateDecision.NeedsTime)
+                                        {
+                                            <div class="est-field">
+                                                <label class="est-label" for="followUpDate">Follow-up date</label>
+                                                <input id="followUpDate" class="est-input mb-2" type="date"
+                                                       value="@FollowUpDateValue"
+                                                       @onchange="OnFollowUpDateChanged" />
+                                            </div>
+                                        }
+
+                                        <div class="est-field">
+                                            <label class="est-label" for="decisionRemarks">Remarks</label>
+                                            <textarea id="decisionRemarks" class="est-input mb-2" rows="2" maxlength="255"
+                                                      placeholder="@DecisionRemarksPlaceholder" @bind="decisionRemarks"></textarea>
+                                        </div>
+
+                                        @if (decision == EstimateDecision.Declined)
+                                        {
+                                            <div class="alert alert-warning mb-2">Recording Declined moves the repair order to Declined.</div>
+                                        }
+
+                                        <button type="button" class="est-btn est-btn-primary est-btn-block" disabled="@(!CanSubmitDecision)" @onclick="RecordDecisionAsync">
+                                            @(isRecording ? "Recording..." : "Record customer answer")
+                                        </button>
+                                    </div>
+                                </Authorized>
+                                <NotAuthorized>
+                                    <p class="est-muted-note">Only a Service Advisor or Branch Manager can record the customer's answer.</p>
+                                </NotAuthorized>
+                            </AuthorizeView>
+                        }
+                        else if (estimateContext.Approval.LatestApproval is null)
+                        {
+                            <p class="est-muted-note">Send the estimate before recording the customer's answer.</p>
+                        }
+                        else
+                        {
+                            <p class="est-muted-note">This estimate already has a final answer. Create a revision for any additional work.</p>
+                        }
+                    </section>
+                </aside>
+            </div>
+        }
+
+        <article class="est-print-sheet" id="estimate-sheet">
+            <header class="est-print-header">
+                <div>
+                    <strong class="est-print-brand"><span>Auto</span>Serve</strong>
+                    <span class="est-print-caption">ESTIMATE · @jobCard.BranchName.ToUpperInvariant()</span>
+                </div>
+                <div class="est-print-number">
+                    <span>Estimate</span>
+                    <strong>@(estimate?.EstimateNo ?? "—")</strong>
+                    <small>@(estimate is null ? string.Empty : $"Version {estimate.VersionNo} · {estimate.CreatedAt.ToLocalTime():MMM d, yyyy}")</small>
+                </div>
+            </header>
+
+            <section class="est-print-grid">
+                <div><span>Repair order</span><strong>@jobCard.RepairOrder.RoNumber</strong></div>
+                <div><span>Customer</span><strong>@jobCard.CustomerName</strong><small>@jobCard.CustomerNo · @jobCard.CustomerContact</small></div>
+                <div><span>Vehicle</span><strong>@jobCard.PlateNumber</strong><small>@jobCard.VehicleDescription · @jobCard.VehicleNo</small></div>
+                <div><span>Prepared by</span><strong>@(estimate?.PreparedByUser?.FullName ?? jobCard.CreatedByName)</strong></div>
+            </section>
+
+            @if (!string.IsNullOrWhiteSpace(estimate?.RevisionReason))
+            {
+                <section class="est-print-revision"><span>Revision reason</span><p>@estimate.RevisionReason</p></section>
+            }
+
+            <table class="est-print-table">
+                <thead>
+                    <tr><th>Description</th><th>Type</th><th class="num">Qty / hrs</th><th class="num">Rate</th><th class="num">Amount</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var line in estimateContext.LaborLines)
+                    {
+                        <tr>
+                            <td>@line.Description</td>
+                            <td>Labor</td>
+                            <td class="num">@line.Quantity.ToString("0.##")</td>
+                            <td class="num">@Money(LaborPrice(line))</td>
+                            <td class="num">@Money(LaborTotal(line))</td>
+                        </tr>
+                    }
+                    @foreach (var line in estimateContext.PartLines)
+                    {
+                        <tr>
+                            <td>@line.Description</td>
+                            <td>Part</td>
+                            <td class="num">@line.Quantity.ToString("0")</td>
+                            <td class="num">@Money(PartPrice(line))</td>
+                            <td class="num">@Money(PartTotal(line))</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+
+            <section class="est-print-totals">
+                <div><span>Labor subtotal</span><strong>@Money(LaborSubtotal)</strong></div>
+                <div><span>Parts subtotal</span><strong>@Money(PartsSubtotal)</strong></div>
+                <div><span>Subtotal</span><strong>@Money(Subtotal)</strong></div>
+                <div><span>Discount</span><strong>@Money(-AppliedDiscount)</strong></div>
+                <div><span>VAT (@EstimatePolicy.VatRate.ToString("0.##")%)</span><strong>@Money(VatAmount)</strong></div>
+                <div class="est-print-grand"><span>Total</span><strong>@Money(Total)</strong></div>
+            </section>
+
+            <footer class="est-print-signatures">
+                <span>Customer / authorized representative</span>
+                <span>Date approved or declined</span>
+            </footer>
+        </article>
+    }
+
+    @if (showCatalogPicker)
+    {
+        <div class="est-picker-overlay" @onclick="ClosePicker">
+            <div class="est-picker" @onclick:stopPropagation="true">
+                <header class="est-picker-head">
+                    <div>
+                        <h2>@(pickerTargetLine is null ? (pickerIsLabor ? "Add labor" : "Add part") : (pickerIsLabor ? "Change labor line" : "Change part line"))</h2>
+                        <p>@(pickerIsLabor ? "Choose a service from the catalog, or add a custom service." : "Choose a part from the catalog, or add a special order.")</p>
+                    </div>
+                    <button type="button" class="est-picker-close" title="Close" @onclick="ClosePicker">×</button>
+                </header>
+
+                <div class="est-picker-search">
+                    <input class="est-input" type="search"
+                           placeholder="@(pickerIsLabor ? "Search services by name or code" : "Search parts by name or part number")"
+                           @value="pickerSearch" @oninput="OnPickerSearchInput" />
+                </div>
+
+                <div class="est-picker-list">
+                    @if (isPickerLoading)
+                    {
+                        <div class="est-picker-empty">Searching…</div>
+                    }
+                    else if (pickerIsLabor)
+                    {
+                        @if (servicePickerResults.Count == 0)
+                        {
+                            <div class="est-picker-empty">No matching services.</div>
+                        }
+                        else
+                        {
+                            @foreach (var row in servicePickerResults)
+                            {
+                                <button type="button" class="est-picker-item" @onclick="() => SelectService(row)">
+                                    <div class="est-picker-main">
+                                        <strong>@row.Service.Name</strong>
+                                        <small>@row.CategoryName · @row.Service.ServiceCode</small>
+                                    </div>
+                                    <div class="est-picker-meta">
+                                        <span>@row.Service.StandardHours.ToString("0.##") hr</span>
+                                        <strong>@Money(row.Service.LaborRate)</strong>
+                                    </div>
+                                </button>
+                            }
+                        }
+                    }
+                    else
+                    {
+                        @if (partPickerResults.Count == 0)
+                        {
+                            <div class="est-picker-empty">No matching parts.</div>
+                        }
+                        else
+                        {
+                            @foreach (var row in partPickerResults)
+                            {
+                                <button type="button" class="est-picker-item" @onclick="() => SelectPart(row)">
+                                    <div class="est-picker-main">
+                                        <strong>@row.Part.Name</strong>
+                                        <small>@row.CategoryName · @row.Part.PartNo</small>
+                                    </div>
+                                    <div class="est-picker-meta">
+                                        <span class="est-stock @StockClass(row)">@StockLabel(row)</span>
+                                        <strong>@Money(row.Part.SellingPrice)</strong>
+                                    </div>
+                                </button>
+                            }
+                        }
+                    }
+                </div>
+
+                <footer class="est-picker-foot">
+                    <button type="button" class="est-picker-custom" @onclick="SelectCustom">
+                        @(pickerIsLabor ? "Use a custom service" : "Special order (not in catalog)")
+                    </button>
+                </footer>
+            </div>
+        </div>
+    }
+</div>

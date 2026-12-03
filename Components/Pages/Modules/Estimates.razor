@@ -1,24 +1,433 @@
 @page "/estimates"
 @attribute [Authorize(Policy = Permissions.EstimatesView)]
+@using System.Globalization
+@using AutoServe.Entities.Customer
+@using AutoServe.Entities.RepairOrder
+@using AutoServe.Services.RepairOrders
+@inject IEstimateService EstimateService
+@inject ICurrentUser CurrentUser
 
-<ModulePlaceholder Title="Estimates"
-                   Description="Diagnostics, technical items, pricing, and approvals.">
-    <div class="d-flex flex-wrap gap-2">
-        <AuthorizeView Policy="@Permissions.EstimatesDraft">
-            <button type="button" class="btn btn-outline-primary">Add technical items</button>
-        </AuthorizeView>
-        <AuthorizeView Policy="@Permissions.EstimatesPrice">
-            <button type="button" class="btn btn-primary">Price estimate</button>
-        </AuthorizeView>
-        <AuthorizeView Policy="@Permissions.EstimatesSend">
-            <button type="button" class="btn btn-outline-secondary">Send estimate</button>
-        </AuthorizeView>
-        <AuthorizeView Policy="@Permissions.EstimatesApprove">
-            <button type="button" class="btn btn-outline-secondary">Record approval</button>
-        </AuthorizeView>
+<div class="estl-page">
+    <header class="estl-header">
+        <div>
+            <h1 class="estl-title">Estimates</h1>
+            <p class="estl-subtitle">
+                <span class="estl-branch">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4 21V8l8-3 8 3v13" />
+                        <path d="M9 21v-5h6v5" />
+                        <path d="M9 11h.01M15 11h.01M9 14h.01M15 14h.01" />
+                    </svg>
+                    @(context?.BranchName ?? "—") (@(context?.BranchCode ?? "—"))
+                </span>
+                <span>Price drafts and record the customer's answers.</span>
+            </p>
+        </div>
+    </header>
+
+    <div class="estl-stats">
+        <section class="estl-stat">
+            <span class="estl-stat-label">Drafts</span>
+            <strong class="estl-stat-value">@(context?.Stats.Drafts ?? 0)</strong>
+            <span class="estl-stat-note">Not sent yet</span>
+        </section>
+        <section class="estl-stat">
+            <span class="estl-stat-label">Waiting for manager</span>
+            <strong class="estl-stat-value">@(context?.Stats.WaitingForManager ?? 0)</strong>
+            <span class="estl-stat-note">Discount over 10%</span>
+        </section>
+        <section class="estl-stat">
+            <span class="estl-stat-label">Waiting for customer</span>
+            <strong class="estl-stat-value">@(context?.Stats.WaitingForCustomer ?? 0)</strong>
+            <span class="estl-stat-note">Sent, no answer yet</span>
+        </section>
+        <section class="estl-stat">
+            <span class="estl-stat-label">Answered</span>
+            <strong class="estl-stat-value">@(context?.Stats.Answered ?? 0)</strong>
+            <span class="estl-stat-note">Approved, partial or declined</span>
+        </section>
     </div>
 
-    <AuthorizeView Policy="@Permissions.EstimatesViewCosts">
-        <p class="text-muted small mb-0 mt-3">Pricing and margins are visible to this role.</p>
-    </AuthorizeView>
-</ModulePlaceholder>
+    <section class="estl-card">
+        <div class="estl-tabs" role="tablist" aria-label="Filter estimates by status">
+            @foreach (var tab in Tabs)
+            {
+                var isActive = currentTab == tab.Tab;
+                <button type="button" class="estl-tab @(isActive ? "is-active" : string.Empty)"
+                        role="tab" aria-selected="@isActive"
+                        @onclick="() => SelectTabAsync(tab.Tab)">
+                    @tab.Label
+                    <span class="estl-tab-count">@CountFor(tab.Tab)</span>
+                </button>
+            }
+        </div>
+
+        <p class="estl-hint">Older versions appear only under Superseded. All shows the newest version of each estimate.</p>
+
+        <div class="estl-filters">
+            <div class="estl-filter estl-filter-search">
+                <label class="estl-label" for="estimateSearch">Search</label>
+                <div class="estl-search">
+                    <svg class="estl-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5" />
+                        <path d="M15.8 15.8 21 21" />
+                    </svg>
+                    <input id="estimateSearch" class="estl-input estl-search-input" type="search"
+                           placeholder="Estimate number, RO number, customer or plate"
+                           @bind="search" @bind:event="oninput" @bind:after="ResetAndLoadAsync" />
+                </div>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="estl-error" role="alert">@errorMessage</div>
+        }
+
+        <div class="estl-table-scroll">
+            <table class="estl-table">
+                <thead>
+                    <tr>
+                        <th>Estimate</th>
+                        <th>Repair order</th>
+                        <th>Customer</th>
+                        <th>Vehicle</th>
+                        <th>Status</th>
+                        <th class="estl-num">Total</th>
+                        <th>Updated</th>
+                        <th class="estl-actions-col"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (isLoading)
+                    {
+                        <tr>
+                            <td colspan="8" class="estl-empty" role="status">
+                                <span class="estl-loading">
+                                    <span class="estl-spinner" aria-hidden="true"></span>
+                                    <span>Loading estimates...</span>
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                    else if (result is null || result.Items.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="8" class="estl-empty">
+                                @(currentTab == EstimateListTab.All && string.IsNullOrWhiteSpace(search)
+                                    ? "No estimates found in this branch."
+                                    : "No estimates match your filters.")
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var row in result.Items)
+                        {
+                            <tr>
+                                <td>
+                                    <span class="estl-estimate-no">@(row.EstimateNo ?? "—")</span>
+                                    @if (row.VersionNo is not null)
+                                    {
+                                        <span class="estl-version">V@(row.VersionNo)</span>
+                                    }
+                                </td>
+                                <td class="estl-ro">@row.RoNumber</td>
+                                <td>
+                                    <span class="estl-customer-name">@row.CustomerName</span>
+                                    <span class="estl-customer-type">@(row.CustomerType == CustomerType.Company ? "Company" : "Individual")</span>
+                                </td>
+                                <td>
+                                    <span class="estl-vehicle-plate">@Display(row.VehiclePlate)</span>
+                                    @if (!string.IsNullOrWhiteSpace(VehicleLine(row)))
+                                    {
+                                        <span class="estl-vehicle-make">@VehicleLine(row)</span>
+                                    }
+                                    @if (row.VehicleModelYear > 0)
+                                    {
+                                        <span class="estl-vehicle-year">@row.VehicleModelYear</span>
+                                    }
+                                </td>
+                                <td>
+                                    <span class="estl-status @EstimateStatusClass(row.EstimateStatus, row.IsSuperseded)">
+                                        @row.EstimateStatusText
+                                    </span>
+                                    @if (StatusNote(row) is { } note)
+                                    {
+                                        <span class="estl-status-note">@note</span>
+                                    }
+                                </td>
+                                <td class="estl-num">
+                                    @(row.TotalAmount is null
+                                        ? "—"
+                                        : "₱" + row.TotalAmount.Value.ToString("N2", CultureInfo.InvariantCulture))
+                                </td>
+                                <td class="estl-updated">@RelativeTime(row.UpdatedAt)</td>
+                                <td class="estl-row-actions">
+                                    @if (CanRecordResponse(row))
+                                    {
+                                        <AuthorizeView Policy="@Permissions.EstimatesApprove">
+                                            <Authorized>
+                                                <a class="estl-btn estl-btn-navy estl-btn-sm"
+                                                   href="/estimates/@row.RepairOrderId">Record response</a>
+                                            </Authorized>
+                                        </AuthorizeView>
+                                    }
+                                    <a class="estl-btn estl-btn-secondary estl-btn-sm"
+                                       href="/estimates/@row.RepairOrderId">Open</a>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="estl-footer">
+            <span class="estl-showing">
+                Showing @StartItem to @EndItem of @(result?.TotalCount ?? 0) estimates
+            </span>
+
+            <div class="estl-pager">
+                <button type="button" class="estl-btn estl-btn-secondary estl-btn-sm"
+                        disabled="@(result is null || page <= 1 || isLoading)"
+                        @onclick="() => ChangePageAsync(-1)">
+                    Previous
+                </button>
+                <button type="button" class="estl-btn estl-btn-secondary estl-btn-sm"
+                        disabled="@(result is null || page >= TotalPages || isLoading)"
+                        @onclick="() => ChangePageAsync(1)">
+                    Next
+                </button>
+            </div>
+        </div>
+    </section>
+</div>
+
+@code {
+    private const int PageSize = 10;
+
+    private static readonly (EstimateListTab Tab, string Label)[] Tabs =
+    {
+        (EstimateListTab.All, "All"),
+        (EstimateListTab.Draft, "Draft"),
+        (EstimateListTab.Sent, "Sent"),
+        (EstimateListTab.Approved, "Approved"),
+        (EstimateListTab.PartiallyApproved, "Partially approved"),
+        (EstimateListTab.Declined, "Declined"),
+        (EstimateListTab.Superseded, "Superseded")
+    };
+
+    private EstimateListContext? context;
+    private EstimateQueuePage? result;
+    private string search = string.Empty;
+    private EstimateListTab currentTab = EstimateListTab.All;
+    private int page = 1;
+    private bool isLoading = true;
+    private string? errorMessage;
+    private int loadVersion;
+
+    private int StartItem => result is null || result.TotalCount == 0
+        ? 0
+        : ((page - 1) * PageSize) + 1;
+
+    private int EndItem => result is null
+        ? 0
+        : Math.Min(page * PageSize, result.TotalCount);
+
+    private int TotalPages => result is null || result.TotalCount == 0
+        ? 1
+        : (int)Math.Ceiling(result.TotalCount / (double)PageSize);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            context = await EstimateService.GetListContextAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task SelectTabAsync(EstimateListTab tab)
+    {
+        currentTab = tab;
+        page = 1;
+        await LoadAsync();
+    }
+
+    private async Task ResetAndLoadAsync()
+    {
+        page = 1;
+        await LoadAsync();
+    }
+
+    private async Task ChangePageAsync(int delta)
+    {
+        var target = page + delta;
+
+        if (target < 1 || target > TotalPages)
+        {
+            return;
+        }
+
+        page = target;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var version = ++loadVersion;
+
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var loaded = await EstimateService.GetQueuePageAsync(
+                new EstimateListFilter(search, currentTab, page, PageSize));
+
+            if (version != loadVersion)
+            {
+                return;
+            }
+
+            result = loaded;
+        }
+        catch (Exception exception)
+        {
+            if (version != loadVersion)
+            {
+                return;
+            }
+
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "Estimates could not be loaded. Please try again.";
+        }
+        finally
+        {
+            if (version == loadVersion)
+            {
+                isLoading = false;
+            }
+        }
+    }
+
+    private int CountFor(EstimateListTab tab) =>
+        context?.TabCounts.TryGetValue(tab, out var count) == true ? count : 0;
+
+    private static bool CanRecordResponse(EstimateQueueRow row) =>
+        !row.IsSuperseded &&
+        (row.RoStatus == (int)RepairOrderStatus.EstimateSent ||
+         row.RoStatus == (int)RepairOrderStatus.OnHold) &&
+        (row.EstimateStatus == (int)EstimateStatus.Sent ||
+         row.EstimateStatus == (int)EstimateStatus.NeedsTime);
+
+    private static string Display(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "—" : value;
+
+    private static string VehicleLine(EstimateQueueRow row) =>
+        string.Join(" ", new[] { row.VehicleMake, row.VehicleModel }
+            .Where(value => !string.IsNullOrWhiteSpace(value)));
+
+    private static string? StatusNote(EstimateQueueRow row)
+    {
+        if (row.IsSuperseded)
+        {
+            return "Older version";
+        }
+
+        if (row.HasPendingDiscountApproval &&
+            row.EstimateStatus == (int)EstimateStatus.Draft)
+        {
+            return "Waiting for Branch Manager";
+        }
+
+        if (row.EstimateStatus == (int)EstimateStatus.NeedsTime)
+        {
+            return row.FollowUpDate is { } followUp
+                ? $"Needs time, follow up {followUp:MMM d}"
+                : "Needs time";
+        }
+
+        if (row.EstimateStatus == (int)EstimateStatus.Sent && row.SentAt is { } sentAt)
+        {
+            var sent = sentAt.Kind == DateTimeKind.Utc
+                ? sentAt
+                : DateTime.SpecifyKind(sentAt, DateTimeKind.Utc);
+            var days = (int)(DateTime.UtcNow - sent).TotalDays;
+
+            if (days <= 0)
+            {
+                return "Awaiting customer answer";
+            }
+
+            return days == 1 ? "No answer for 1 day" : $"No answer for {days} days";
+        }
+
+        return null;
+    }
+
+    private static string EstimateStatusClass(int? status, bool isSuperseded)
+    {
+        if (isSuperseded)
+        {
+            return "estl-superseded";
+        }
+
+        return status switch
+        {
+            (int)EstimateStatus.Draft => "estl-draft",
+            (int)EstimateStatus.Sent => "estl-sent",
+            (int)EstimateStatus.Approved => "estl-approved",
+            (int)EstimateStatus.Declined => "estl-declined",
+            (int)EstimateStatus.Superseded => "estl-superseded",
+            (int)EstimateStatus.PartiallyApproved => "estl-partial",
+            (int)EstimateStatus.NeedsTime => "estl-needs-time",
+            _ => "estl-none"
+        };
+    }
+
+    private static string RelativeTime(DateTime updatedAt)
+    {
+        var local = updatedAt.Kind == DateTimeKind.Utc ? updatedAt.ToLocalTime() : updatedAt;
+        var delta = DateTime.Now - local;
+
+        if (delta < TimeSpan.Zero)
+        {
+            delta = TimeSpan.Zero;
+        }
+
+        if (delta.TotalMinutes < 1)
+        {
+            return "Just now";
+        }
+
+        if (delta.TotalMinutes < 60)
+        {
+            var minutes = (int)delta.TotalMinutes;
+            return minutes == 1 ? "1 min ago" : $"{minutes} min ago";
+        }
+
+        if (delta.TotalHours < 24)
+        {
+            var hours = (int)delta.TotalHours;
+            return hours == 1 ? "1 hr ago" : $"{hours} hrs ago";
+        }
+
+        if (delta.TotalDays < 2)
+        {
+            return "Yesterday";
+        }
+
+        return $"{(int)delta.TotalDays} days ago";
+    }
+}

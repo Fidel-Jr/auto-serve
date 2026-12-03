@@ -2,4 +2,5 @@
   <Project Path="AutoServe.csproj">
     <Deploy Solution="Debug|*" />
   </Project>
+  <Project Path="tests/AutoServe.Tests/AutoServe.Tests.csproj" />
 </Solution>

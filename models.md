@@ -62,7 +62,7 @@ Field reference for the AutoServe database tables. Suffixes: `-PK` primary key, 
 | `RepairOrderId-FK` | Integer - AI | 11 | The repair order |
 | `VersionNo` | Integer | 2 | Revision number |
 | `PreparedBy-FK` | Integer - AI | 11 | Service Advisor who priced it |
-| `Status` | Integer | 1 | Estimate status |
+| `Status` | Integer | 1 | Estimate status: 1 Draft, 2 Sent, 3 Approved, 4 Declined, 5 Superseded, 6 Partially Approved, 7 Needs Time |
 | `PartsSubtotal` | Decimal | 10,2 | Total of part lines |
 | `LaborSubtotal` | Decimal | 10,2 | Total of labor lines |
 | `VatRate` | Decimal | 5,2 | VAT percentage |
@@ -80,10 +80,10 @@ Field reference for the AutoServe database tables. Suffixes: `-PK` primary key, 
 | --- | --- | --- | --- |
 | `Id-PK` | Integer - AI | 11 | Unique decision ID |
 | `EstimateId-FK` | Integer - AI | 11 | The estimate decided on |
-| `Decision` | Text | 20 | The decision |
-| `ApprovedByName` | Text | 70 | Name of the person who decided |
-| `ApprovedByRole` | Text | 50 | For example: Customer or Fleet Manager |
-| `ContactId-FK` | Integer - AI | 11 | Company contact, if listed |
+| `Decision` | Text | 20 | Approved, Partially Approved, Declined, or Needs Time |
+| `ApprovedByName` | Text | 70 | Name of the person who decided; required for company customers |
+| `ApprovedByRole` | Text | 50 | Role such as Fleet Manager; required for company customers |
+| `ContactId-FK` | Integer - AI | 11 | Authorized company contact who approved; required for company customers |
 | `RecordedBy-FK` | Integer - AI | 11 | Service Advisor who recorded it |
 | `Remarks` | Text | 255 | Note, such as which items were declined |
 | `CreatedAt` | DateTime | - | When it was recorded |
@@ -104,7 +104,7 @@ Field reference for the AutoServe database tables. Suffixes: `-PK` primary key, 
 | `LaborRate` | Decimal | 10,2 | Rate per hour, saved when the line is priced (empty means Needs Pricing) |
 | `LineTotal` | Decimal | 10,2 | EstimatedHours × LaborRate, frozen when the estimate is sent |
 | `PerformedDate` | Date | - | Date the work was done |
-| `Status` | Integer | 1 | Where the line is in the job |
+| `Status` | Integer | 1 | Customer decision on the line: 1 Pending, 2 Approved, 3 Declined |
 | `EncodedBy-FK` | Integer - AI | 11 | Staff user who typed this line into the system |
 | `CreatedAt` | DateTime | - | Created date and time |
 | `UpdatedAt` | DateTime | - | Last change |
@@ -123,7 +123,7 @@ Field reference for the AutoServe database tables. Suffixes: `-PK` primary key, 
 | `Quantity` | Integer | 4 | Quantity needed |
 | `UnitPrice` | Decimal | 10,2 | Price per unit, saved when the line is priced |
 | `LineTotal` | Decimal | 10,2 | Quantity × UnitPrice, frozen when the estimate is sent |
-| `Status` | Integer | 1 | Where the line is in the job |
+| `Status` | Integer | 1 | Customer decision on the line: 1 Pending, 2 Approved, 3 Declined |
 | `IssuedBy-FK` | Integer - AI | 11 | Inventory Staff who issued the part |
 | `IssuedAt` | DateTime | - | When it was issued |
 | `StockMovementId-FK` | Integer - AI | 11 | The stock-out record created on issue |

@@ -29,6 +29,11 @@ public interface IStatusWorkflowService
     Task<RepairOrder> ChangeStatusAsync(
         ChangeRepairOrderStatusRequest request,
         CancellationToken cancellationToken = default);
+
+    Task<RepairOrder> ChangeStatusAsync(
+        AppDbContext dbContext,
+        ChangeRepairOrderStatusRequest request,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed class StatusWorkflowService : IStatusWorkflowService
@@ -49,15 +54,82 @@ public sealed class StatusWorkflowService : IStatusWorkflowService
     {
         new StatusTransition(
             RepairOrderStatus.PendingInspection,
+            RepairOrderStatus.AwaitingEstimate,
+            OperationalRoles),
+        new StatusTransition(
+            RepairOrderStatus.AwaitingEstimate,
+            RepairOrderStatus.EstimateSent,
+            OperationalRoles),
+        new StatusTransition(
+            RepairOrderStatus.Approved,
+            RepairOrderStatus.AwaitingEstimate,
+            OperationalRoles),
+        new StatusTransition(
+            RepairOrderStatus.EstimateSent,
+            RepairOrderStatus.Approved,
+            OperationalRoles),
+        new StatusTransition(
+            RepairOrderStatus.EstimateSent,
+            RepairOrderStatus.Declined,
+            OperationalRoles,
+            RequiresReason: true),
+        new StatusTransition(
+            RepairOrderStatus.EstimateSent,
+            RepairOrderStatus.OnHold,
+            OperationalRoles),
+        new StatusTransition(
+            RepairOrderStatus.OnHold,
+            RepairOrderStatus.AwaitingEstimate,
+            OperationalRoles),
+        new StatusTransition(
+            RepairOrderStatus.OnHold,
+            RepairOrderStatus.EstimateSent,
+            OperationalRoles),
+        new StatusTransition(
+            RepairOrderStatus.OnHold,
+            RepairOrderStatus.Approved,
+            OperationalRoles),
+        new StatusTransition(
+            RepairOrderStatus.OnHold,
+            RepairOrderStatus.Declined,
+            OperationalRoles,
+            RequiresReason: true),
+        new StatusTransition(
+            RepairOrderStatus.PendingInspection,
+            RepairOrderStatus.Cancelled,
+            OperationalRoles,
+            RequiresReason: true),
+        new StatusTransition(
+            RepairOrderStatus.AwaitingEstimate,
+            RepairOrderStatus.Cancelled,
+            OperationalRoles,
+            RequiresReason: true),
+        new StatusTransition(
+            RepairOrderStatus.EstimateSent,
+            RepairOrderStatus.Cancelled,
+            OperationalRoles,
+            RequiresReason: true),
+        new StatusTransition(
+            RepairOrderStatus.Approved,
+            RepairOrderStatus.Cancelled,
+            OperationalRoles,
+            RequiresReason: true),
+        new StatusTransition(
+            RepairOrderStatus.OnHold,
+            RepairOrderStatus.Cancelled,
+            OperationalRoles,
+            RequiresReason: true),
+        new StatusTransition(
+            RepairOrderStatus.PendingInspection,
             RepairOrderStatus.Diagnosing,
             OperationalRoles),
         new StatusTransition(
             RepairOrderStatus.Diagnosing,
-            RepairOrderStatus.AwaitingEstimateApproval,
+            RepairOrderStatus.AwaitingEstimate,
             OperationalRoles),
         new StatusTransition(
-            RepairOrderStatus.AwaitingEstimateApproval,
             RepairOrderStatus.InProgress,
+            RepairOrderStatus.AwaitingEstimate,
             OperationalRoles),
         new StatusTransition(
             RepairOrderStatus.InProgress,
@@ -72,17 +144,7 @@ public sealed class StatusWorkflowService : IStatusWorkflowService
             RepairOrderStatus.Completed,
             OperationalRoles),
         new StatusTransition(
-            RepairOrderStatus.PendingInspection,
-            RepairOrderStatus.Cancelled,
-            OperationalRoles,
-            RequiresReason: true),
-        new StatusTransition(
             RepairOrderStatus.Diagnosing,
-            RepairOrderStatus.Cancelled,
-            OperationalRoles,
-            RequiresReason: true),
-        new StatusTransition(
-            RepairOrderStatus.AwaitingEstimateApproval,
             RepairOrderStatus.Cancelled,
             OperationalRoles,
             RequiresReason: true),
@@ -116,6 +178,25 @@ public sealed class StatusWorkflowService : IStatusWorkflowService
         ChangeRepairOrderStatusRequest request,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
+
+        await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        var repairOrder = await ChangeStatusAsync(dbContext, request, cancellationToken);
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return repairOrder;
+    }
+
+    public async Task<RepairOrder> ChangeStatusAsync(
+        AppDbContext dbContext,
+        ChangeRepairOrderStatusRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(request);
 
         var roleName = _currentUser.RoleName;
@@ -152,9 +233,6 @@ public sealed class StatusWorkflowService : IStatusWorkflowService
             throw new InvalidOperationException("Remarks must be 255 characters or fewer.");
         }
 
-        await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-
         var repairOrder = await dbContext.RepairOrders
             .FirstOrDefaultAsync(order => order.Id == request.RepairOrderId, cancellationToken)
             ?? throw new InvalidOperationException(
@@ -185,8 +263,11 @@ public sealed class StatusWorkflowService : IStatusWorkflowService
 
         if (transition.RequiresReason && remarks.Length == 0)
         {
-            throw new InvalidOperationException(
-                "Enter a reason for cancelling this repair order.");
+            var reasonLabel = request.ToStatus == RepairOrderStatus.Declined
+                ? "declining this estimate"
+                : "cancelling this repair order";
+
+            throw new InvalidOperationException($"Enter a reason for {reasonLabel}.");
         }
 
         var now = DateTime.UtcNow;
@@ -229,9 +310,6 @@ public sealed class StatusWorkflowService : IStatusWorkflowService
             CreatedAt = now
         });
 
-        await dbContext.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-
         return repairOrder;
     }
 
@@ -247,7 +325,7 @@ public sealed class StatusWorkflowService : IStatusWorkflowService
             return $"The repair order is already {fromText}.";
         }
 
-        if (from is RepairOrderStatus.Completed or RepairOrderStatus.Cancelled)
+        if (from is RepairOrderStatus.Completed or RepairOrderStatus.Cancelled or RepairOrderStatus.Declined)
         {
             return $"{fromText} is a final status; no further status changes are allowed.";
         }

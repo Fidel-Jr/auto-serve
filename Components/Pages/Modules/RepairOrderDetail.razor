@@ -1,64 +1,446 @@
 @page "/repair-orders/{Id:int}"
 @attribute [Authorize(Policy = Permissions.RepairOrdersView)]
+@using System
 @using AutoServe.Entities.RepairOrder
 @using AutoServe.Services.RepairOrders
 @inject IRepairOrderService RepairOrderService
+@inject IEstimateService EstimateService
+@inject IJobCardPdfService JobCardPdfService
+@inject ICurrentUser CurrentUser
+@inject IJSRuntime JS
 
-<div class="ro-page">
-    <nav class="ro-breadcrumb" aria-label="Breadcrumb"><a href="/repair-orders">Repair orders</a><span>/</span><span>Repair order detail</span></nav>
+<div class="rod-page">
+    <nav class="rod-breadcrumb" aria-label="Breadcrumb">
+        <a href="/repair-orders">← Repair orders</a>
+    </nav>
 
     @if (isLoading)
     {
-        <div class="alert alert-secondary">Loading repair order...</div>
+        <section class="rod-card rod-state" role="status">
+            <span class="rod-spinner" aria-hidden="true"></span>
+            <span>Loading repair order...</span>
+        </section>
     }
     else if (jobCard is null)
     {
-        <div class="alert alert-danger">@(errorMessage ?? "Repair order not found.")</div>
-        <a class="btn btn-outline-primary" href="/repair-orders">Back to repair orders</a>
+        <section class="rod-card rod-state">
+            <h1 class="rod-state-title">Repair order not found</h1>
+            <p>@(errorMessage ?? "This repair order may have been removed or belongs to another branch.")</p>
+            <a class="rod-btn rod-btn-secondary" href="/repair-orders">Back to repair orders</a>
+        </section>
     }
     else
     {
-        <header class="ro-detail-header">
+        var repairOrder = jobCard.RepairOrder;
+
+        <header class="rod-header">
             <div>
-                <span class="ro-eyebrow">Repair order</span>
-                <h1 class="ro-title">@jobCard.RepairOrder.RoNumber</h1>
-                <p class="ro-subtitle">@jobCard.CustomerName · @jobCard.PlateNumber · @jobCard.VehicleDescription</p>
+                <div class="rod-title-row">
+                    <h1 class="rod-title">@repairOrder.RoNumber</h1>
+                    <span class="rod-status rod-status-@repairOrder.Status">@jobCard.StatusText</span>
+                    <span class="rod-branch">@jobCard.BranchName (@jobCard.BranchCode)</span>
+                </div>
+                <p class="rod-meta">
+                    Opened @FormatDateTime(repairOrder.CreatedAt) at check-in by @jobCard.CreatedByName
+                </p>
             </div>
-            <span class="ro-status ro-status-@jobCard.RepairOrder.Status">@jobCard.StatusText</span>
+
+            @if (IsOpen)
+            {
+                <AuthorizeView Policy="@Permissions.RepairOrdersAssign">
+                    <Authorized>
+                        <div class="rod-header-actions">
+                            <button type="button" class="rod-btn rod-btn-secondary"
+                                    disabled="@isSaving" @onclick="ToggleEditAsync">
+                                @(isEditing ? "Close editor" : "Edit job details")
+                            </button>
+                            <button type="button" class="rod-btn rod-btn-danger"
+                                    @onclick="() => isCancelling = !isCancelling">
+                                Cancel repair order
+                            </button>
+                        </div>
+                    </Authorized>
+                </AuthorizeView>
+            }
         </header>
 
-        <div class="ro-detail-grid">
-            <section class="card">
-                <div class="card-body">
-                    <h2 class="h5">Repair order details</h2>
-                    <dl class="row mb-0">
-                        <dt class="col-sm-4">Customer</dt><dd class="col-sm-8">@jobCard.CustomerName (@jobCard.CustomerNo)</dd>
-                        <dt class="col-sm-4">Vehicle</dt><dd class="col-sm-8">@jobCard.PlateNumber · @jobCard.VehicleDescription</dd>
-                        <dt class="col-sm-4">Mileage in</dt><dd class="col-sm-8">@jobCard.RepairOrder.MileageIn.ToString("N0") km</dd>
-                        <dt class="col-sm-4">Technician</dt><dd class="col-sm-8">@jobCard.TechnicianName (@jobCard.TechnicianNo)</dd>
-                        <dt class="col-sm-4">Complaint</dt><dd class="col-sm-8">@jobCard.RepairOrder.Complaint</dd>
-                    </dl>
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="rod-alert rod-alert-error" role="alert">@errorMessage</div>
+        }
+        @if (!string.IsNullOrWhiteSpace(successMessage))
+        {
+            <div class="rod-alert rod-alert-success" role="status">@successMessage</div>
+        }
+
+        <section class="rod-next">
+            <div>
+                <span class="rod-next-eyebrow">Next step</span>
+                <h2 class="rod-next-title">@NextStep.Title</h2>
+                <p class="rod-next-copy">@NextStep.Description</p>
+            </div>
+            <div class="rod-next-actions">
+                @if (NextStep.ShowRevision)
+                {
+                    <AuthorizeView Policy="@Permissions.EstimatesDraft">
+                        <Authorized>
+                            <button type="button" class="rod-btn rod-btn-secondary"
+                                    @onclick="() => showRevision = true">
+                                Create revised estimate
+                            </button>
+                        </Authorized>
+                    </AuthorizeView>
+                }
+                @if (NextStep.PrimaryLabel is { } label && NextStep.PrimaryHref is { } href)
+                {
+                    <AuthorizeView Policy="@(NextStep.PrimaryPermission!)">
+                        <Authorized>
+                            <a class="rod-btn rod-btn-primary" href="@href">@label</a>
+                        </Authorized>
+                    </AuthorizeView>
+                }
+            </div>
+        </section>
+
+        @if (showRevision)
+        {
+            <section class="rod-card rod-form-card">
+                <div class="rod-card-header">
+                    <h2 class="rod-card-title">Create revised estimate</h2>
+                </div>
+                <p class="rod-help">Explain the additional work found after the estimate was sent. The current estimate stays active until the new version is sent.</p>
+                <div class="rod-field">
+                    <label class="rod-label" for="revisionReason">Reason for revision</label>
+                    <textarea id="revisionReason" class="rod-input rod-textarea" rows="3" maxlength="255"
+                              placeholder="e.g. Rotors also worn, found during brake inspection."
+                              @bind="revisionReason"></textarea>
+                </div>
+                <div class="rod-form-actions">
+                    <button type="button" class="rod-btn rod-btn-primary" disabled="@isRevising" @onclick="CreateRevisionAsync">
+                        @(isRevising ? "Creating..." : $"Create version {NextVersion}")
+                    </button>
+                    <button type="button" class="rod-btn rod-btn-secondary" @onclick="() => showRevision = false">Cancel</button>
                 </div>
             </section>
+        }
 
-            <aside class="card ro-action-card">
-                <div class="card-body">
-                    <h2 class="h5">Job card</h2>
-                    @if (jobCard.RepairOrder.Status == (int)RepairOrderStatus.PendingInspection)
+        @if (isCancelling)
+        {
+            <section class="rod-card rod-form-card">
+                <div class="rod-card-header">
+                    <h2 class="rod-card-title">Cancel repair order</h2>
+                </div>
+                <p class="rod-help">Cancelling is final for this repair order. If the check-in details are wrong, cancel and create a new check-in.</p>
+                <div class="rod-field">
+                    <label class="rod-label" for="cancelReason">Cancellation reason</label>
+                    <textarea id="cancelReason" class="rod-input rod-textarea" rows="3" maxlength="255"
+                              @bind="cancelReason"></textarea>
+                </div>
+                <div class="rod-form-actions">
+                    <button type="button" class="rod-btn rod-btn-danger" disabled="@isSaving" @onclick="CancelAsync">
+                        @(isSaving ? "Cancelling..." : "Confirm cancellation")
+                    </button>
+                    <button type="button" class="rod-btn rod-btn-secondary" @onclick="() => isCancelling = false">Keep open</button>
+                </div>
+            </section>
+        }
+
+        <div class="rod-layout">
+            <div class="rod-main">
+                <section class="rod-card">
+                    <div class="rod-card-header">
+                        <h2 class="rod-card-title">Customer and vehicle</h2>
+                    </div>
+
+                    <div class="rod-two-col">
+                        <div>
+                            <span class="rod-eyebrow">Customer</span>
+                            <div class="rod-person-row">
+                                <strong class="rod-name">@jobCard.CustomerName</strong>
+                                <span class="rod-type-chip">@(IsCompany ? "Company" : "Individual")</span>
+                            </div>
+                            <p class="rod-muted">
+                                @jobCard.CustomerNo
+                                @if (!string.IsNullOrWhiteSpace(jobCard.CustomerContact))
+                                {
+                                    <span> · @jobCard.CustomerContact</span>
+                                }
+                            </p>
+                            <div class="rod-actions">
+                                <a class="rod-btn rod-btn-secondary rod-btn-sm" href="/customers/@repairOrder.CustomerId">View customer</a>
+                            </div>
+                        </div>
+
+                        <div>
+                            <span class="rod-eyebrow">Vehicle</span>
+                            <strong class="rod-name">@jobCard.PlateNumber</strong>
+                            <p class="rod-muted">@VehicleLine</p>
+                            <div class="rod-actions">
+                                <a class="rod-btn rod-btn-secondary rod-btn-sm" href="/vehicles/@repairOrder.VehicleId">View vehicle</a>
+                            </div>
+                        </div>
+                    </div>
+
+                    <p class="rod-note">The customer, vehicle and RO number cannot be changed. If one is wrong, cancel this repair order and check in again.</p>
+                </section>
+
+                <section class="rod-card">
+                    <div class="rod-card-header">
+                        <h2 class="rod-card-title">Job details</h2>
+                    </div>
+
+                    @if (isEditing)
                     {
-                        <p class="text-muted small">Print the paper job card first, hand it to the technician, then return here to encode it after the completed card comes back.</p>
-                        <a class="btn btn-primary w-100" href="/repair-orders/@Id/job-card">Open Job Card (Print First)</a>
-                    }
-                    else if (jobCard.RepairOrder.Status == (int)RepairOrderStatus.Diagnosing)
-                    {
-                        <p class="text-muted small">This repair order is being diagnosed. Open the job card to continue the print-first workflow or encode the returned card.</p>
-                        <a class="btn btn-primary w-100" href="/repair-orders/@Id/job-card">Encode Job Card</a>
+                        <div class="rod-field">
+                            <label class="rod-label" for="editComplaint">Customer complaint</label>
+                            <textarea id="editComplaint" class="rod-input rod-textarea" rows="3" maxlength="500" @bind="editComplaint"></textarea>
+                        </div>
+                        <div class="rod-form-grid">
+                            <div class="rod-field">
+                                <label class="rod-label" for="editRequestedService">Requested service</label>
+                                <input id="editRequestedService" class="rod-input" maxlength="255" @bind="editRequestedService" />
+                            </div>
+                            <div class="rod-field">
+                                <label class="rod-label" for="editMileage">Mileage in (km)</label>
+                                <input id="editMileage" class="rod-input" type="number" min="1" @bind="editMileage" />
+                            </div>
+                            <div class="rod-field">
+                                <label class="rod-label" for="editTechnician">Technician</label>
+                                <select id="editTechnician" class="rod-input rod-select" @bind="editTechnicianId">
+                                    @foreach (var technician in technicians)
+                                    {
+                                        <option value="@technician.Id">@technician.FullName (@technician.TechnicianNo)</option>
+                                    }
+                                </select>
+                            </div>
+                        </div>
+                        <div class="rod-form-actions">
+                            <button type="button" class="rod-btn rod-btn-primary" disabled="@isSaving" @onclick="SaveEditAsync">
+                                @(isSaving ? "Saving..." : "Save details")
+                            </button>
+                            <button type="button" class="rod-btn rod-btn-secondary" @onclick="() => isEditing = false">Cancel</button>
+                        </div>
                     }
                     else
                     {
-                        <p class="text-muted small">Job-card encoding is only available while the repair order is Pending Inspection or Diagnosing.</p>
+                        <div class="rod-three-col">
+                            <div class="rod-complaint">
+                                <span class="rod-eyebrow">Customer complaint</span>
+                                <p class="rod-value">@repairOrder.Complaint</p>
+                            </div>
+                            <div>
+                                <span class="rod-eyebrow">Requested service</span>
+                                <p class="rod-value">@(string.IsNullOrWhiteSpace(repairOrder.RequestedService) ? "—" : repairOrder.RequestedService)</p>
+                            </div>
+                            <div>
+                                <span class="rod-eyebrow">Mileage in</span>
+                                <p class="rod-value">@repairOrder.MileageIn.ToString("N0") km</p>
+                            </div>
+                            <div>
+                                <span class="rod-eyebrow">Technician</span>
+                                <p class="rod-value">@jobCard.TechnicianName</p>
+                            </div>
+                        </div>
                     }
-                </div>
+                </section>
+
+                <section class="rod-card">
+                    <div class="rod-card-header">
+                        <h2 class="rod-card-title">Job card</h2>
+                        <div class="rod-card-actions">
+                            <a class="rod-btn rod-btn-secondary rod-btn-sm"
+                               href="/repair-orders/@Id/job-card?print=true">Reprint job card</a>
+                            <button type="button" class="rod-btn rod-btn-secondary rod-btn-sm"
+                                    disabled="@isDownloading" @onclick="DownloadPdfAsync">
+                                @(isDownloading ? "Preparing..." : "Download PDF")
+                            </button>
+                        </div>
+                    </div>
+
+                    @if (Diagnosis is null)
+                    {
+                        <p class="rod-empty-note">
+                            The technician's findings, services and parts will appear here after the paper job card is encoded.
+                        </p>
+                        @if ((RepairOrderStatus)repairOrder.Status is RepairOrderStatus.PendingInspection or RepairOrderStatus.Diagnosing)
+                        {
+                            <a class="rod-btn rod-btn-primary rod-btn-sm"
+                               href="/repair-orders/@Id/job-card">
+                                @((RepairOrderStatus)repairOrder.Status == RepairOrderStatus.PendingInspection
+                                    ? "Print job card"
+                                    : "Encode job card")
+                            </a>
+                        }
+                    }
+                    else
+                    {
+                        @if (PrintedEntry is { } printed)
+                        {
+                            <p class="rod-printed">
+                                Printed @FormatDateTime(printed.CreatedAt) and handed to the technician.
+                            </p>
+                        }
+
+                        <span class="rod-eyebrow rod-eyebrow-spaced">Technician findings</span>
+                        <p class="rod-value">@Diagnosis.Findings</p>
+
+                        @if (!string.IsNullOrWhiteSpace(Diagnosis.Notes))
+                        {
+                            <span class="rod-eyebrow rod-eyebrow-spaced">Technician note</span>
+                            <p class="rod-value">@Diagnosis.Notes</p>
+                        }
+
+                        <div class="rod-write-grid">
+                            <div>
+                                <span class="rod-eyebrow">Written by technician</span>
+                                <p class="rod-value">
+                                    @jobCard.TechnicianName@if (Diagnosis.DiagnosedAt is { } diagnosedAt)
+                                    {
+                                        <span>, @FormatDateTime(diagnosedAt)</span>
+                                    }
+                                </p>
+                            </div>
+                            <div>
+                                <span class="rod-eyebrow">Encoded by</span>
+                                <p class="rod-value">@EncodedByText</p>
+                            </div>
+                        </div>
+
+                        @if (encodingContext is { LaborLines.Count: > 0 })
+                        {
+                            <table class="rod-line-table">
+                                <thead>
+                                    <tr>
+                                        <th>Service</th>
+                                        <th class="rod-num">Hours</th>
+                                        <th>Pricing</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var line in encodingContext.LaborLines)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <strong class="rod-line-name">@line.Description</strong>
+                                                <span class="rod-line-meta">@ServiceMeta(line)</span>
+                                            </td>
+                                            <td class="rod-num">@line.EstimatedHours.ToString("0.00")</td>
+                                            <td class="rod-line-pricing">Set in estimate</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+
+                        @if (encodingContext is { PartLines.Count: > 0 })
+                        {
+                            <table class="rod-line-table">
+                                <thead>
+                                    <tr>
+                                        <th>Part</th>
+                                        <th class="rod-num">Qty</th>
+                                        <th>Availability</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var line in encodingContext.PartLines)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <strong class="rod-line-name">@line.Description</strong>
+                                                <span class="rod-line-meta">@PartMeta(line)</span>
+                                            </td>
+                                            <td class="rod-num">@line.Quantity</td>
+                                            <td>
+                                                <span class="rod-badge @(PartAvailabilityWarning(line) ? "rod-badge-warn" : "rod-badge-ok")">
+                                                    @PartAvailability(line)
+                                                </span>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                    }
+                </section>
+
+                @if (estimateContext?.Estimate is { } estimate)
+                {
+                    <section class="rod-card">
+                        <div class="rod-card-header">
+                            <h2 class="rod-card-title">Estimate</h2>
+                        </div>
+
+                        <div class="rod-estimate-row">
+                            <div class="rod-estimate-info">
+                                <span class="rod-estimate-no">@estimate.EstimateNo · Version @estimate.VersionNo</span>
+                                <span class="rod-estimate-meta">
+                                    @if (estimate.SentAt is { } sentAt)
+                                    {
+                                        @($"Sent {FormatDateTime(sentAt)}")
+                                    }
+                                    else
+                                    {
+                                        @("Not sent yet")
+                                    }
+                                </span>
+                            </div>
+                            <span class="rod-estimate-status rod-estimate-status-@estimate.Status">@estimate.Status.ToEstimateStatusText()</span>
+                            @if (canViewCosts)
+                            {
+                                <strong class="rod-estimate-total">@FormatCurrency(estimate.TotalAmount)</strong>
+                            }
+                            <a class="rod-btn rod-btn-secondary rod-btn-sm" href="/estimates/@Id">Open estimate</a>
+                        </div>
+
+                        @if (CanCreateRevision)
+                        {
+                            <AuthorizeView Policy="@Permissions.EstimatesDraft">
+                                <Authorized>
+                                    <div class="rod-actions">
+                                        <button type="button" class="rod-btn rod-btn-secondary rod-btn-sm"
+                                                @onclick="() => showRevision = true">
+                                            Create revised estimate
+                                        </button>
+                                    </div>
+                                </Authorized>
+                            </AuthorizeView>
+                            <p class="rod-note">
+                                Use this when more work is found after the estimate was sent. Version @estimate.VersionNo stays active until the new version is sent. This repair order stays the same and its status does not change.
+                            </p>
+                        }
+                    </section>
+                }
+            </div>
+
+            <aside class="rod-side">
+                <section class="rod-card rod-status-card">
+                    <div class="rod-card-header">
+                        <h2 class="rod-card-title">Status history</h2>
+                    </div>
+
+                    @if (StatusHistory.Count == 0)
+                    {
+                        <p class="rod-empty-note">No status changes recorded yet.</p>
+                    }
+                    else
+                    {
+                        <ol class="rod-timeline">
+                            @foreach (var entry in StatusHistory)
+                            {
+                                <li class="rod-timeline-item">
+                                    <span class="rod-dot rod-dot-@entry.Status" aria-hidden="true"></span>
+                                    <strong class="rod-timeline-title">@entry.StatusText</strong>
+                                    <span class="rod-timeline-meta">@entry.ChangedByName · @FormatDateTime(entry.CreatedAt)</span>
+                                    @if (!string.IsNullOrWhiteSpace(entry.Remarks))
+                                    {
+                                        <span class="rod-timeline-remark">@entry.Remarks</span>
+                                    }
+                                </li>
+                            }
+                        </ol>
+                    }
+                </section>
             </aside>
         </div>
     }
@@ -66,21 +448,112 @@
 
 @code {
     [Parameter] public int Id { get; set; }
-    private RepairOrderJobCard? jobCard;
-    private bool isLoading = true;
-    private string? errorMessage;
 
-    protected override async Task OnParametersSetAsync()
+    private RepairOrderJobCard? jobCard;
+    private EstimateContext? estimateContext;
+    private JobCardEncodingContext? encodingContext;
+    private bool isLoading = true;
+    private bool isSaving;
+    private bool isRevising;
+    private bool isDownloading;
+    private bool isEditing;
+    private bool isCancelling;
+    private bool showRevision;
+    private bool canViewCosts;
+    private string revisionReason = string.Empty;
+    private string? errorMessage;
+    private string? successMessage;
+    private string editComplaint = string.Empty;
+    private string editRequestedService = string.Empty;
+    private int editMileage;
+    private int? editTechnicianId;
+    private string cancelReason = string.Empty;
+    private IReadOnlyList<TechnicianAssignmentOption> technicians = Array.Empty<TechnicianAssignmentOption>();
+
+    private Diagnosis? Diagnosis => encodingContext?.Diagnosis;
+    private IReadOnlyList<JobCardStatusHistoryRow> StatusHistory =>
+        encodingContext?.StatusHistory ?? Array.Empty<JobCardStatusHistoryRow>();
+    private JobCardStatusHistoryRow? PrintedEntry =>
+        StatusHistory.LastOrDefault(entry => entry.Status == (int)RepairOrderStatus.Diagnosing);
+    private JobCardStatusHistoryRow? EncodedEntry =>
+        StatusHistory.LastOrDefault(entry => entry.Status == (int)RepairOrderStatus.AwaitingEstimate);
+    private bool IsCompany => estimateContext?.Approval.IsCompany == true;
+    private bool IsOpen => jobCard is not null
+        && ((RepairOrderStatus)jobCard.RepairOrder.Status).IsOpen();
+    private int NextVersion => (estimateContext?.Estimate?.VersionNo ?? 1) + 1;
+
+    private bool CanCreateRevision =>
+        jobCard is not null &&
+        (RepairOrderStatus)jobCard.RepairOrder.Status == RepairOrderStatus.EstimateSent &&
+        estimateContext?.Estimate is { Status: (int)EstimateStatus.Sent };
+
+    private string EncodedByText => EncodedEntry is null
+        ? "—"
+        : $"{EncodedEntry.ChangedByName}, {FormatDateTime(EncodedEntry.CreatedAt)}";
+
+    private string VehicleLine
+    {
+        get
+        {
+            if (jobCard is null)
+            {
+                return "—";
+            }
+
+            var parts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(jobCard.VehicleDescription))
+            {
+                parts.Add(jobCard.VehicleDescription);
+            }
+            if (jobCard.ModelYear > 0)
+            {
+                parts.Add(jobCard.ModelYear.ToString());
+            }
+
+            var line = string.Join(", ", parts);
+            if (!string.IsNullOrWhiteSpace(jobCard.VehicleColor))
+            {
+                line = string.IsNullOrWhiteSpace(line)
+                    ? jobCard.VehicleColor
+                    : $"{line} · {jobCard.VehicleColor}";
+            }
+
+            return string.IsNullOrWhiteSpace(line) ? "—" : line;
+        }
+    }
+
+    private NextStepInfo NextStep => BuildNextStep();
+
+    protected override void OnInitialized()
+    {
+        canViewCosts = CurrentUser.HasPermission(Permissions.RepairOrdersViewCosts)
+            || CurrentUser.HasPermission(Permissions.EstimatesViewCosts);
+    }
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync(resetMessages: true);
+
+    private async Task LoadAsync(bool resetMessages)
     {
         isLoading = true;
-        errorMessage = null;
+        if (resetMessages)
+        {
+            errorMessage = null;
+            successMessage = null;
+            isEditing = false;
+            isCancelling = false;
+            showRevision = false;
+        }
+
         try
         {
             jobCard = await RepairOrderService.GetJobCardAsync(Id);
+            estimateContext = await EstimateService.GetContextAsync(Id);
+            encodingContext = await RepairOrderService.GetJobCardEncodingAsync(Id);
         }
         catch (Exception exception)
         {
-            errorMessage = exception.Message;
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The repair order could not be loaded. Please try again.";
             jobCard = null;
         }
         finally
@@ -88,4 +561,359 @@
             isLoading = false;
         }
     }
+
+    private async Task ToggleEditAsync()
+    {
+        if (isEditing)
+        {
+            isEditing = false;
+            return;
+        }
+
+        await StartEditAsync();
+    }
+
+    private async Task StartEditAsync()
+    {
+        if (jobCard is null)
+        {
+            return;
+        }
+
+        errorMessage = null;
+        successMessage = null;
+        editComplaint = jobCard.RepairOrder.Complaint;
+        editRequestedService = jobCard.RepairOrder.RequestedService;
+        editMileage = jobCard.RepairOrder.MileageIn;
+        editTechnicianId = jobCard.RepairOrder.TechnicianId;
+
+        var context = await RepairOrderService.GetCheckInContextAsync(
+            jobCard.RepairOrder.CustomerId,
+            jobCard.RepairOrder.VehicleId);
+        technicians = context?.Technicians ?? Array.Empty<TechnicianAssignmentOption>();
+
+        if (editTechnicianId is null && technicians.Count > 0)
+        {
+            editTechnicianId = technicians[0].Id;
+        }
+
+        isCancelling = false;
+        isEditing = true;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        if (jobCard is null)
+        {
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = null;
+        successMessage = null;
+        try
+        {
+            await RepairOrderService.UpdateAsync(new UpdateRepairOrderRequest(
+                Id,
+                editComplaint,
+                editRequestedService,
+                editMileage,
+                editTechnicianId));
+            successMessage = "Repair order details saved.";
+            isEditing = false;
+            await LoadAsync(resetMessages: false);
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task CreateRevisionAsync()
+    {
+        isRevising = true;
+        errorMessage = null;
+        successMessage = null;
+        try
+        {
+            await EstimateService.CreateRevisionAsync(Id, revisionReason);
+            revisionReason = string.Empty;
+            showRevision = false;
+            successMessage = "A new draft estimate version was created. Price and send it to supersede the previous version.";
+            await LoadAsync(resetMessages: false);
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isRevising = false;
+        }
+    }
+
+    private async Task CancelAsync()
+    {
+        isSaving = true;
+        errorMessage = null;
+        successMessage = null;
+        try
+        {
+            await RepairOrderService.CancelAsync(new CancelRepairOrderRequest(Id, cancelReason));
+            cancelReason = string.Empty;
+            isCancelling = false;
+            successMessage = "Repair order cancelled.";
+            await LoadAsync(resetMessages: false);
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task DownloadPdfAsync()
+    {
+        if (jobCard is null || isDownloading)
+        {
+            return;
+        }
+
+        isDownloading = true;
+        errorMessage = null;
+
+        try
+        {
+            var bytes = JobCardPdfService.Generate(jobCard);
+            await JS.InvokeVoidAsync(
+                "autoServeDownloadFile",
+                $"{SanitizeFileName(jobCard.RepairOrder.RoNumber)}-job-card.pdf",
+                "application/pdf",
+                Convert.ToBase64String(bytes));
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The PDF could not be generated. Please try again.";
+        }
+        finally
+        {
+            isDownloading = false;
+        }
+    }
+
+    private NextStepInfo BuildNextStep()
+    {
+        if (jobCard is null)
+        {
+            return new NextStepInfo("Repair order", "Continue working on this repair order.", null, null, null, false);
+        }
+
+        var repairOrder = jobCard.RepairOrder;
+        var status = (RepairOrderStatus)repairOrder.Status;
+        var jobCardHref = $"/repair-orders/{Id}/job-card";
+        var estimateHref = $"/estimates/{Id}";
+
+        return status switch
+        {
+            RepairOrderStatus.PendingInspection => new NextStepInfo(
+                "Waiting for the job card",
+                "Print the job card and hand it to the technician. Encode the returned card after inspection.",
+                "Print job card",
+                jobCardHref,
+                Permissions.RepairOrdersRecordWork,
+                false),
+            RepairOrderStatus.Diagnosing => new NextStepInfo(
+                "Encoding the job card",
+                "The job card has been printed. Encode the technician's findings and requested work when the card comes back.",
+                "Encode job card",
+                jobCardHref,
+                Permissions.RepairOrdersRecordWork,
+                false),
+            RepairOrderStatus.AwaitingEstimate => new NextStepInfo(
+                "Needs an estimate",
+                "The job card is encoded. Price the lines and send the estimate to the customer.",
+                "Price estimate",
+                estimateHref,
+                Permissions.EstimatesPrice,
+                false),
+            RepairOrderStatus.EstimateSent => new NextStepInfo(
+                "Waiting for the customer",
+                EstimateSentDescription(),
+                "Record customer response",
+                estimateHref,
+                Permissions.EstimatesApprove,
+                CanCreateRevision),
+            RepairOrderStatus.OnHold => new NextStepInfo(
+                "On hold",
+                "This repair order is on hold. Record the customer's answer or resume work when ready.",
+                "Record customer response",
+                estimateHref,
+                Permissions.EstimatesApprove,
+                false),
+            RepairOrderStatus.Approved => new NextStepInfo(
+                "Work approved",
+                "The customer approved the estimate. Start the repair work and update the status as work progresses.",
+                null,
+                null,
+                null,
+                false),
+            RepairOrderStatus.AwaitingParts => new NextStepInfo(
+                "Waiting for parts",
+                "Work is paused until the required parts arrive.",
+                null,
+                null,
+                null,
+                false),
+            RepairOrderStatus.InProgress => new NextStepInfo(
+                "Work in progress",
+                "The technician is working on the vehicle. Mark the repair order complete when the work is done.",
+                null,
+                null,
+                null,
+                false),
+            RepairOrderStatus.Declined => new NextStepInfo(
+                "Estimate declined",
+                "The customer declined the estimate. Create a revised estimate if the scope changes.",
+                null,
+                null,
+                null,
+                false),
+            RepairOrderStatus.Completed => new NextStepInfo(
+                "Repair completed",
+                "This repair order is complete.",
+                null,
+                null,
+                null,
+                false),
+            RepairOrderStatus.Cancelled => new NextStepInfo(
+                "Repair order cancelled",
+                string.IsNullOrWhiteSpace(repairOrder.CancelReason)
+                    ? "This repair order was cancelled."
+                    : $"This repair order was cancelled. Reason: {repairOrder.CancelReason}",
+                null,
+                null,
+                null,
+                false),
+            _ => new NextStepInfo(
+                jobCard.StatusText,
+                "Continue working on this repair order.",
+                null,
+                null,
+                null,
+                false)
+        };
+    }
+
+    private string EstimateSentDescription()
+    {
+        var estimate = estimateContext?.Estimate;
+        if (estimate?.SentAt is not { } sentAt)
+        {
+            return "The estimate was sent. Record the customer's answer when they reply.";
+        }
+
+        var answerRecorded = estimateContext?.Approval.LatestApproval is not null;
+        var sent = FormatDate(sentAt);
+
+        return answerRecorded
+            ? $"Estimate {estimate.EstimateNo} version {estimate.VersionNo} was sent on {sent}. The customer's answer has been recorded."
+            : $"Estimate {estimate.EstimateNo} version {estimate.VersionNo} was sent on {sent} and has no answer yet. Record the answer when the customer replies.";
+    }
+
+    private string ServiceMeta(RepairOrderLabor line)
+    {
+        if (line.ServiceId is null || line.IsCustom)
+        {
+            return "Custom service";
+        }
+
+        var option = encodingContext?.Services
+            .FirstOrDefault(candidate => candidate.Service.Id == line.ServiceId.Value);
+        return option?.Service.Category?.Name ?? "Catalog service";
+    }
+
+    private JobCardPartOption? FindPartOption(RepairOrderPart line) =>
+        line.PartId is null
+            ? null
+            : encodingContext?.Parts.FirstOrDefault(candidate => candidate.Part.Id == line.PartId.Value);
+
+    private string PartMeta(RepairOrderPart line)
+    {
+        if (line.PartId is null || line.IsSpecialOrder)
+        {
+            return "Special order";
+        }
+
+        var option = FindPartOption(line);
+        return option is null
+            ? "Catalog part"
+            : $"{option.Part.PartNo} · {option.Part.Category?.Name}";
+    }
+
+    private string PartAvailability(RepairOrderPart line)
+    {
+        if (line.PartId is null || line.IsSpecialOrder)
+        {
+            return "Special order";
+        }
+
+        var option = FindPartOption(line);
+        if (option is null)
+        {
+            return "—";
+        }
+
+        if (option.QuantityOnHand <= 0)
+        {
+            return "Out of stock";
+        }
+
+        return option.QuantityOnHand <= option.ReorderLevel
+            ? $"Low stock ({option.QuantityOnHand})"
+            : $"In stock ({option.QuantityOnHand})";
+    }
+
+    private bool PartAvailabilityWarning(RepairOrderPart line)
+    {
+        if (line.PartId is null || line.IsSpecialOrder)
+        {
+            return true;
+        }
+
+        var option = FindPartOption(line);
+        return option is null || option.QuantityOnHand <= option.ReorderLevel;
+    }
+
+    private static string FormatDateTime(DateTime value) =>
+        value.ToLocalTime().ToString("MMM d, yyyy, h:mm tt");
+
+    private static string FormatDate(DateTime value) =>
+        value.ToLocalTime().ToString("MMM d, yyyy");
+
+    private static string FormatCurrency(decimal value) => $"₱{value.ToString("N2")}";
+
+    private static string SanitizeFileName(string value)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new string(value.Select(character =>
+            invalid.Contains(character) ? '-' : character).ToArray());
+
+        return string.IsNullOrWhiteSpace(cleaned) ? "repair-order" : cleaned;
+    }
+
+    private sealed record NextStepInfo(
+        string Title,
+        string Description,
+        string? PrimaryLabel,
+        string? PrimaryHref,
+        string? PrimaryPermission,
+        bool ShowRevision);
 }

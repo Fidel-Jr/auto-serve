@@ -5,6 +5,7 @@ using AutoServe.Services.Auth.Authorization;
 using AutoServe.Services.Catalog;
 using AutoServe.Services.CheckIn;
 using AutoServe.Services.Customers;
+using AutoServe.Services.Dashboard;
 using AutoServe.Services.Documents;
 using AutoServe.Services.Parts;
 using AutoServe.Services.RepairOrders;
@@ -43,6 +44,7 @@ public static class MauiProgram
         builder.Services.AddScoped<IAuthService, AuthService>();
         builder.Services.AddScoped<ICheckInService, CheckInService>();
         builder.Services.AddScoped<ICustomerService, CustomerService>();
+        builder.Services.AddScoped<IDashboardService, DashboardService>();
         builder.Services.AddScoped<IServiceCatalogService, ServiceCatalogService>();
         builder.Services.AddScoped<IDocumentNumberService, DocumentNumberService>();
         builder.Services.AddScoped<IVehicleService, VehicleService>();
@@ -50,6 +52,9 @@ public static class MauiProgram
         builder.Services.AddScoped<IRepairOrderService, RepairOrderService>();
         builder.Services.AddScoped<IStatusWorkflowService, StatusWorkflowService>();
         builder.Services.AddScoped<IJobCardPdfService, JobCardPdfService>();
+        builder.Services.AddScoped<IEstimateService, EstimateService>();
+        builder.Services.AddScoped<IEstimatePdfService, EstimatePdfService>();
+        builder.Services.AddScoped<IStockService, StockService>();
         builder.Services.AddScoped<IPartsCatalogService, PartsCatalogService>();
         builder.Services.AddScoped<ISupplierService, SupplierService>();
         builder.Services.AddScoped<AuthStateProvider>();
