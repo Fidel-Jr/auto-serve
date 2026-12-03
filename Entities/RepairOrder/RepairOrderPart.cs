@@ -1,6 +1,8 @@
 using AutoServe.Entities.Auth;
 using AutoServe.Entities.Part;
+using AutoServe.Entities.Technician;
 using PartEntity = AutoServe.Entities.Part.Part;
+using TechnicianEntity = AutoServe.Entities.Technician.Technician;
 
 namespace AutoServe.Entities.RepairOrder;
 
@@ -19,6 +21,9 @@ public class RepairOrderPart
     public decimal? UnitPrice { get; set; }
     public decimal? LineTotal { get; set; }
     public int Status { get; set; }
+    public int QuantityIssued { get; set; }
+    public int? IssuedToTechnicianId { get; set; }
+    public TechnicianEntity? IssuedToTechnician { get; set; }
     public int? IssuedBy { get; set; }
     public User? IssuedByUser { get; set; }
     public DateTime? IssuedAt { get; set; }

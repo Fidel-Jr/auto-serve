@@ -332,37 +332,46 @@
                             </table>
                         }
 
-                        @if (encodingContext is { PartLines.Count: > 0 })
-                        {
-                            <table class="rod-line-table">
-                                <thead>
-                                    <tr>
-                                        <th>Part</th>
-                                        <th class="rod-num">Qty</th>
-                                        <th>Availability</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach (var line in encodingContext.PartLines)
-                                    {
-                                        <tr>
-                                            <td>
-                                                <strong class="rod-line-name">@line.Description</strong>
-                                                <span class="rod-line-meta">@PartMeta(line)</span>
-                                            </td>
-                                            <td class="rod-num">@line.Quantity</td>
-                                            <td>
-                                                <span class="rod-badge @(PartAvailabilityWarning(line) ? "rod-badge-warn" : "rod-badge-ok")">
-                                                    @PartAvailability(line)
-                                                </span>
-                                            </td>
-                                        </tr>
-                                    }
-                                </tbody>
-                            </table>
-                        }
                     }
                 </section>
+
+                @if (encodingContext is { PartLines.Count: > 0 })
+                {
+                    <section class="rod-card">
+                        <div class="rod-card-header">
+                            <h2 class="rod-card-title">Parts</h2>
+                        </div>
+
+                        <table class="rod-line-table">
+                            <thead>
+                                <tr>
+                                    <th>Part</th>
+                                    <th class="rod-num">Needed</th>
+                                    <th class="rod-num">Issued</th>
+                                    <th>Issue status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var line in encodingContext.PartLines)
+                                {
+                                    <tr>
+                                        <td>
+                                            <strong class="rod-line-name">@line.Description</strong>
+                                            <span class="rod-line-meta">@PartMeta(line)</span>
+                                        </td>
+                                        <td class="rod-num">@line.Quantity</td>
+                                        <td class="rod-num">@line.QuantityIssued</td>
+                                        <td>
+                                            <span class="rod-badge @PartIssueBadgeClass(line)">
+                                                @PartIssueStatus(line)
+                                            </span>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </section>
+                }
 
                 @if (estimateContext?.Estimate is { } estimate)
                 {
@@ -891,6 +900,28 @@
         var option = FindPartOption(line);
         return option is null || option.QuantityOnHand <= option.ReorderLevel;
     }
+
+    private static string PartIssueStatus(RepairOrderPart line)
+    {
+        if (line.PartId is null)
+        {
+            return "Not in catalog";
+        }
+
+        if (line.QuantityIssued <= 0)
+        {
+            return "Not issued";
+        }
+
+        return line.QuantityIssued >= line.Quantity
+            ? "Issued"
+            : $"Partially issued ({line.QuantityIssued} of {line.Quantity})";
+    }
+
+    private static string PartIssueBadgeClass(RepairOrderPart line) =>
+        line.PartId is null || line.QuantityIssued < line.Quantity
+            ? "rod-badge-warn"
+            : "rod-badge-ok";
 
     private static string FormatDateTime(DateTime value) =>
         value.ToLocalTime().ToString("MMM d, yyyy, h:mm tt");

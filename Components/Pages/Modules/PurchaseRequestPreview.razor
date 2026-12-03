@@ -1,0 +1,237 @@
+@page "/purchase-orders/new"
+@attribute [Authorize(Policy = Permissions.PartsRequestPurchaseOrder)]
+@using AutoServe.Services.Parts
+@inject IPurchaseRequestPreviewService PurchasePreview
+
+<div class="pon-page">
+    <nav class="pon-breadcrumb" aria-label="Breadcrumb">
+        <a href="/parts-to-issue">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15"
+                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 12H5M11 18l-6-6 6-6" />
+            </svg>
+            Back to parts to issue
+        </a>
+    </nav>
+
+    <header class="pon-header">
+        <div>
+            <h1 class="pon-title">Purchase request</h1>
+            <p class="pon-subtitle">
+                @if (preview is not null)
+                {
+                    <span class="pon-branch-chip">@preview.BranchName (@preview.BranchCode)</span>
+                }
+                Review the part and suggested quantity before the purchase flow is built.
+            </p>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="pon-alert pon-alert-error" role="alert">@errorMessage</div>
+    }
+
+    @if (isLoading)
+    {
+        <div class="pon-card pon-state" role="status">
+            <span class="pon-spinner" aria-hidden="true"></span>
+            <span>Loading purchase request details...</span>
+        </div>
+    }
+    else if (preview is null)
+    {
+        <section class="pon-card pon-state pon-notfound">
+            <h2 class="pon-card-title">Part not found</h2>
+            <p class="pon-help">
+                The part is missing from the link or is no longer in the catalog.
+            </p>
+            <div class="pon-actions">
+                <a class="pon-btn pon-btn-primary" href="/parts-to-issue">Back to parts to issue</a>
+                <a class="pon-btn pon-btn-secondary" href="/parts">Open parts catalog</a>
+            </div>
+        </section>
+    }
+    else
+    {
+        <div class="pon-note" role="note">
+            Purchase requests are built in Task 5.
+        </div>
+
+        <div class="pon-layout">
+            <div class="pon-main">
+                <section class="pon-card">
+                    <div class="pon-card-header">
+                        <div>
+                            <h2 class="pon-card-title">Part</h2>
+                            <p class="pon-part-name">@preview.Part.Name</p>
+                            <p class="pon-part-meta">
+                                @preview.Part.PartNo
+                                @if (!string.IsNullOrWhiteSpace(preview.Part.Brand))
+                                {
+                                    <span> &middot; @preview.Part.Brand</span>
+                                }
+                            </p>
+                        </div>
+                        <span class="pon-stock-badge pon-stock-@StockClass">@StockLabel</span>
+                    </div>
+
+                    <dl class="pon-grid">
+                        <div>
+                            <dt>Part number</dt>
+                            <dd>@preview.Part.PartNo</dd>
+                        </div>
+                        <div>
+                            <dt>Category</dt>
+                            <dd>@preview.Part.CategoryName</dd>
+                        </div>
+                        <div>
+                            <dt>Unit</dt>
+                            <dd>@preview.Part.Unit</dd>
+                        </div>
+                        <div>
+                            <dt>Branch stock</dt>
+                            <dd>@preview.Part.BranchStock</dd>
+                        </div>
+                        <div>
+                            <dt>Reorder level</dt>
+                            <dd>@preview.Part.ReorderLevel</dd>
+                        </div>
+                        <div>
+                            <dt>Preferred supplier</dt>
+                            <dd>@(string.IsNullOrWhiteSpace(preview.Part.PreferredSupplierName)
+                                ? "No preferred supplier"
+                                : preview.Part.PreferredSupplierName)</dd>
+                        </div>
+                    </dl>
+
+                    @if (!string.IsNullOrWhiteSpace(preview.Part.Description))
+                    {
+                        <p class="pon-description">@preview.Part.Description</p>
+                    }
+                </section>
+
+                @if (RepairOrderPartId is > 0)
+                {
+                    <section class="pon-card">
+                        <h2 class="pon-card-title">Linked repair order</h2>
+
+                        @if (preview.Line is { } line)
+                        {
+                            <div class="pon-ro-head">
+                                <div>
+                                    <a class="pon-ro-link" href="@($"/repair-orders/{line.RepairOrderId}")">
+                                        @line.RoNumber
+                                    </a>
+                                    <p class="pon-part-meta">
+                                        @line.CustomerName &middot; @line.VehiclePlate
+                                    </p>
+                                </div>
+                            </div>
+
+                            <dl class="pon-grid pon-grid-3">
+                                <div>
+                                    <dt>Quantity needed</dt>
+                                    <dd>@line.QuantityNeeded</dd>
+                                </div>
+                                <div>
+                                    <dt>Already issued</dt>
+                                    <dd>@line.QuantityIssued</dd>
+                                </div>
+                                <div>
+                                    <dt>Remaining</dt>
+                                    <dd>@line.QuantityRemaining</dd>
+                                </div>
+                            </dl>
+                        }
+                        else
+                        {
+                            <p class="pon-warn">
+                                The linked repair-order line was not found in your branch.
+                            </p>
+                        }
+                    </section>
+                }
+            </div>
+
+            <aside class="pon-side">
+                <section class="pon-card pon-suggested-card">
+                    <p class="pon-eyebrow">Suggested quantity</p>
+                    <strong class="pon-suggested">@preview.SuggestedQuantity</strong>
+                    <p class="pon-help">
+                        Shortfall is needed minus issued minus branch stock, with a minimum of 1.
+                    </p>
+                </section>
+
+                <section class="pon-card">
+                    <h2 class="pon-card-title">Preferred supplier</h2>
+                    <p class="pon-supplier">
+                        @(string.IsNullOrWhiteSpace(preview.Part.PreferredSupplierName)
+                            ? "No preferred supplier is set for this part."
+                            : preview.Part.PreferredSupplierName)
+                    </p>
+                </section>
+            </aside>
+        </div>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "partId")]
+    public int? PartId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "repairOrderPartId")]
+    public int? RepairOrderPartId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "quantity")]
+    public int? NeededQuantity { get; set; }
+
+    private AutoServe.Services.Parts.PurchaseRequestPreview? preview;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    private string StockClass => preview is null
+        ? "out"
+        : preview.Part.BranchStock <= 0
+            ? "out"
+            : preview.Part.BranchStock <= preview.Part.ReorderLevel
+                ? "low"
+                : "in";
+
+    private string StockLabel => StockClass switch
+    {
+        "out" => "Out of stock",
+        "low" => "Low stock",
+        _ => "In stock"
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+        preview = null;
+
+        try
+        {
+            if (PartId is > 0)
+            {
+                preview = await PurchasePreview.GetAsync(
+                    PartId.Value,
+                    RepairOrderPartId,
+                    NeededQuantity);
+            }
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = exception is UnauthorizedAccessException
+                ? exception.Message
+                : "The purchase request details could not be loaded. Please try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+}

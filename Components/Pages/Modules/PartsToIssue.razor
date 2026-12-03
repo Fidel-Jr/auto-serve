@@ -1,0 +1,449 @@
+@page "/parts-to-issue"
+@attribute [Authorize(Policy = Permissions.PartsIssue)]
+@using System
+@using AutoServe.Entities.RepairOrder
+@using AutoServe.Services.Parts
+@inject IPartsIssueService PartsIssue
+
+<div class="pti-page">
+    <header class="pti-header">
+        <div>
+            <h1 class="pti-title">Parts to issue</h1>
+            <p class="pti-subtitle">
+                <span class="pti-branch-chip">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 9.5 12 4l9 5.5-9 5.5z" />
+                        <path d="M3 9.5V17l9 5 9-5V9.5" />
+                    </svg>
+                    @BranchLabel
+                </span>
+                Approved parts waiting to be handed to a technician.
+            </p>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="pti-alert pti-alert-error" role="alert">@errorMessage</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(successMessage))
+    {
+        <div class="pti-alert pti-alert-success" role="status">@successMessage</div>
+    }
+
+    <div class="pti-stats">
+        <section class="pti-stat">
+            <span class="pti-stat-label">Lines to issue</span>
+            <strong class="pti-stat-value">@(queue?.Stats.LinesToIssue ?? 0)</strong>
+            <span class="pti-stat-note">Approved, not fully issued</span>
+        </section>
+        <section class="pti-stat">
+            <span class="pti-stat-label">Ready to issue</span>
+            <strong class="pti-stat-value">@(queue?.Stats.ReadyToIssue ?? 0)</strong>
+            <span class="pti-stat-note">Stock available now</span>
+        </section>
+        <section class="pti-stat">
+            <span class="pti-stat-label">Needs purchase</span>
+            <strong class="pti-stat-value">@(queue?.Stats.NeedsPurchase ?? 0)</strong>
+            <span class="pti-stat-note">Out of stock or not in catalog</span>
+        </section>
+        <section class="pti-stat">
+            <span class="pti-stat-label">Parts issued today</span>
+            <strong class="pti-stat-value">@(queue?.Stats.PartsIssuedToday ?? 0)</strong>
+            <span class="pti-stat-note">Units handed out</span>
+        </section>
+    </div>
+
+    <section class="pti-card">
+        <div class="pti-tabs" role="tablist" aria-label="Parts to issue filters">
+            <button type="button" class="pti-tab @(activeTab == PartsIssueTab.All ? "pti-tab-active" : "")"
+                    role="tab" aria-selected="@(activeTab == PartsIssueTab.All)"
+                    @onclick="() => SelectTabAsync(PartsIssueTab.All)">
+                All lines <span class="pti-tab-count">@TabCount(PartsIssueTab.All)</span>
+            </button>
+            <button type="button" class="pti-tab @(activeTab == PartsIssueTab.Ready ? "pti-tab-active" : "")"
+                    role="tab" aria-selected="@(activeTab == PartsIssueTab.Ready)"
+                    @onclick="() => SelectTabAsync(PartsIssueTab.Ready)">
+                Ready to issue <span class="pti-tab-count">@TabCount(PartsIssueTab.Ready)</span>
+            </button>
+            <button type="button" class="pti-tab @(activeTab == PartsIssueTab.NeedsPurchase ? "pti-tab-active" : "")"
+                    role="tab" aria-selected="@(activeTab == PartsIssueTab.NeedsPurchase)"
+                    @onclick="() => SelectTabAsync(PartsIssueTab.NeedsPurchase)">
+                Needs purchase <span class="pti-tab-count">@TabCount(PartsIssueTab.NeedsPurchase)</span>
+            </button>
+        </div>
+
+        <div class="pti-search-wrap">
+            <label class="pti-label" for="partsIssueSearch">Search</label>
+            <div class="pti-search">
+                <svg class="pti-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                     fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                     stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="6.5" />
+                    <path d="M15.8 15.8 21 21" />
+                </svg>
+                <input id="partsIssueSearch" class="pti-input pti-search-input" type="search"
+                       placeholder="RO number, customer, plate or part"
+                       @bind="search" @bind:event="oninput" @bind:after="ResetAndLoadAsync" />
+            </div>
+        </div>
+
+        <div class="pti-table-scroll">
+            <table class="pti-table">
+                <thead>
+                    <tr>
+                        <th>Repair order</th>
+                        <th>Customer and vehicle</th>
+                        <th>Part</th>
+                        <th class="pti-num">Needed</th>
+                        <th class="pti-num">Issued</th>
+                        <th>Branch stock</th>
+                        <th>Technician</th>
+                        <th class="pti-actions-col"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (isLoading || queue is null)
+                    {
+                        <tr>
+                            <td colspan="8" class="pti-empty" role="status">
+                                <span class="pti-loading">
+                                    <span class="pti-spinner" aria-hidden="true"></span>
+                                    <span>Loading approved parts...</span>
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                    else if (queue.Items.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="8" class="pti-empty">
+                                @(string.IsNullOrWhiteSpace(search)
+                                    ? "No approved parts are waiting to be issued."
+                                    : "No lines match your search.")
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var row in queue.Items)
+                        {
+                            <tr>
+                                <td class="pti-ro">
+                                    <a class="pti-ro-link" href="@($"/repair-orders/{row.RepairOrderId}")">@row.RoNumber</a>
+                                    <span class="pti-ro-status">@row.RoStatusText</span>
+                                </td>
+                                <td class="pti-customer">
+                                    <strong>@row.CustomerName</strong>
+                                    <span>@row.VehiclePlate</span>
+                                </td>
+                                <td class="pti-part">
+                                    <strong>@row.PartDescription</strong>
+                                    <span class="pti-part-meta">@row.PartMeta</span>
+                                </td>
+                                <td class="pti-num">@row.QuantityNeeded</td>
+                                <td class="pti-num">@row.QuantityIssued</td>
+                                <td class="pti-stock">
+                                    <span class="pti-stock-badge pti-stock-@StockClass(row.StockLevel)">
+                                        @row.StockTag
+                                    </span>
+                                    <span class="pti-stock-note">@StockNote(row)</span>
+                                </td>
+                                <td class="pti-technician">@row.TechnicianName</td>
+                                <td class="pti-row-actions">
+                                    @if (row.NeedsPartLink)
+                                    {
+                                        <a class="pti-btn pti-btn-secondary" href="@PartsCatalogHref(row)">
+                                            Link part
+                                        </a>
+                                    }
+                                    else if (row.NeedsPurchase)
+                                    {
+                                        <a class="pti-btn pti-btn-secondary" href="@PurchaseHref(row)">
+                                            Needs purchase
+                                        </a>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="pti-btn pti-btn-primary"
+                                                @onclick="() => OpenIssue(row)">
+                                            Issue
+                                        </button>
+                                    }
+                                    <a class="pti-btn pti-btn-outline"
+                                       href="@($"/repair-orders/{row.RepairOrderId}")">
+                                        Open RO
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="pti-footer">
+            <span>Showing @(queue?.Items.Count ?? 0) of @(queue?.Stats.LinesToIssue ?? 0) lines</span>
+        </div>
+    </section>
+
+    @if (selectedRow is not null)
+    {
+        <div class="pti-modal-backdrop" @onclick="CloseIssue"></div>
+        <section class="pti-modal" role="dialog" aria-modal="true" aria-labelledby="issuePartTitle">
+            <div class="pti-modal-header">
+                <div>
+                    <h2 id="issuePartTitle" class="pti-modal-title">Issue @selectedRow.PartDescription</h2>
+                    <p class="pti-modal-subtitle">
+                        @selectedRow.RoNumber · @selectedRow.CustomerName · @selectedRow.VehiclePlate
+                    </p>
+                </div>
+                <button type="button" class="pti-modal-close" aria-label="Close" @onclick="CloseIssue">
+                    &times;
+                </button>
+            </div>
+
+            <div class="pti-modal-body">
+                <div class="pti-modal-summary">
+                    <div>
+                        <span class="pti-modal-label">Needed</span>
+                        <strong>@selectedRow.QuantityNeeded</strong>
+                    </div>
+                    <div>
+                        <span class="pti-modal-label">Already issued</span>
+                        <strong>@selectedRow.QuantityIssued</strong>
+                    </div>
+                    <div>
+                        <span class="pti-modal-label">Remaining</span>
+                        <strong>@selectedRow.QuantityRemaining</strong>
+                    </div>
+                    <div>
+                        <span class="pti-modal-label">Branch stock</span>
+                        <strong>@selectedRow.BranchStock</strong>
+                    </div>
+                </div>
+
+                <div class="pti-field">
+                    <label class="pti-label" for="issueQuantity">Quantity to issue</label>
+                    <input id="issueQuantity" class="pti-input" type="number" min="1"
+                           max="@IssueMax" @bind="issueQuantity" />
+                    <p class="pti-help">
+                        Default is the remaining quantity. You cannot issue more than
+                        @IssueMax because of approval and branch stock.
+                    </p>
+                </div>
+
+                <div class="pti-field">
+                    <label class="pti-label" for="issueTechnician">Collected by</label>
+                    <select id="issueTechnician" class="pti-input pti-select"
+                            @bind="selectedTechnicianId">
+                        @if (queue is { Technicians.Count: > 0 })
+                        {
+                            @foreach (var technician in queue.Technicians)
+                            {
+                                <option value="@technician.Id">
+                                    @technician.FullName (@technician.TechnicianNo)
+                                </option>
+                            }
+                        }
+                    </select>
+                    @if (queue is null || queue.Technicians.Count == 0)
+                    {
+                        <p class="pti-help pti-help-warn">
+                            There are no active technicians in this branch.
+                        </p>
+                    }
+                </div>
+            </div>
+
+            <div class="pti-modal-actions">
+                <button type="button" class="pti-btn pti-btn-secondary" @onclick="CloseIssue">
+                    Cancel
+                </button>
+                <button type="button" class="pti-btn pti-btn-primary"
+                        disabled="@(isIssuing || !CanConfirmIssue)"
+                        @onclick="IssueAsync">
+                    @(isIssuing ? "Issuing..." : "Confirm issue")
+                </button>
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    private PartsIssueTab activeTab = PartsIssueTab.All;
+    private PartsIssueQueueContext? queue;
+    private PartsIssueQueueRow? selectedRow;
+    private string search = string.Empty;
+    private int issueQuantity;
+    private int selectedTechnicianId;
+    private bool isLoading = true;
+    private bool isIssuing;
+    private string? errorMessage;
+    private string? successMessage;
+
+    private string BranchLabel => queue is null
+        ? "this branch"
+        : $"{queue.BranchName} ({queue.BranchCode})";
+
+    private int IssueMax => selectedRow is null
+        ? 0
+        : Math.Min(selectedRow.QuantityRemaining, selectedRow.BranchStock);
+
+    private bool CanConfirmIssue =>
+        selectedRow is not null &&
+        selectedTechnicianId > 0 &&
+        issueQuantity > 0 &&
+        issueQuantity <= IssueMax;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private int TabCount(PartsIssueTab tab) =>
+        queue?.TabCounts.TryGetValue(tab, out var count) == true ? count : 0;
+
+    private async Task SelectTabAsync(PartsIssueTab tab)
+    {
+        if (activeTab == tab)
+        {
+            return;
+        }
+
+        activeTab = tab;
+        successMessage = null;
+        await LoadAsync();
+    }
+
+    private async Task ResetAndLoadAsync()
+    {
+        successMessage = null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            queue = await PartsIssue.GetQueueAsync(new PartsIssueQueueFilter(search, activeTab));
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "Approved parts could not be loaded. Please try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OpenIssue(PartsIssueQueueRow row)
+    {
+        if (!row.CanIssue)
+        {
+            return;
+        }
+
+        selectedRow = row;
+        issueQuantity = Math.Min(row.QuantityRemaining, row.BranchStock);
+
+        var defaultTechnicianId = row.DefaultTechnicianId is int id &&
+            queue?.Technicians.Any(technician => technician.Id == id) == true
+                ? id
+                : queue?.Technicians.FirstOrDefault()?.Id ?? 0;
+
+        selectedTechnicianId = defaultTechnicianId;
+        errorMessage = null;
+        successMessage = null;
+    }
+
+    private void CloseIssue()
+    {
+        if (isIssuing)
+        {
+            return;
+        }
+
+        selectedRow = null;
+    }
+
+    private async Task IssueAsync()
+    {
+        if (selectedRow is null || isIssuing || !CanConfirmIssue)
+        {
+            return;
+        }
+
+        isIssuing = true;
+        errorMessage = null;
+        successMessage = null;
+
+        try
+        {
+            await PartsIssue.IssueAsync(new IssuePartRequest(
+                selectedRow.RepairOrderPartId,
+                issueQuantity,
+                selectedTechnicianId,
+                selectedRow.BranchStock));
+
+            successMessage =
+                $"Issued {issueQuantity} x {selectedRow.PartDescription} for {selectedRow.RoNumber}.";
+            selectedRow = null;
+            await LoadAsync();
+        }
+        catch (StockChangedException)
+        {
+            errorMessage = "Stock changed, refresh.";
+            selectedRow = null;
+            await LoadAsync();
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isIssuing = false;
+        }
+    }
+
+    private static string StockClass(PartsIssueStockLevel level) => level switch
+    {
+        PartsIssueStockLevel.InStock => "instock",
+        PartsIssueStockLevel.LowStock => "lowstock",
+        PartsIssueStockLevel.OutOfStock => "outofstock",
+        _ => "notincatalog"
+    };
+
+    private string StockNote(PartsIssueQueueRow row) => row.StockLevel switch
+    {
+        PartsIssueStockLevel.NotInCatalog => "Link a catalog part first",
+        PartsIssueStockLevel.OutOfStock => "None at " + (queue?.BranchName ?? "this branch"),
+        PartsIssueStockLevel.LowStock => $"{row.BranchStock} on hand · reorder at {row.ReorderLevel}",
+        _ => $"{row.BranchStock} on hand"
+    };
+
+    private static string PartsCatalogHref(PartsIssueQueueRow row) =>
+        "/parts?search=" + Uri.EscapeDataString(row.PartDescription);
+
+    private static string PurchaseHref(PartsIssueQueueRow row)
+    {
+        var parts = new List<string>
+        {
+            $"repairOrderPartId={row.RepairOrderPartId}",
+            $"repairOrderId={row.RepairOrderId}",
+            $"quantity={row.QuantityRemaining}"
+        };
+
+        if (row.PartId is int partId)
+        {
+            parts.Add($"partId={partId}");
+        }
+
+        return "/purchase-orders/new?" + string.Join("&", parts);
+    }
+}

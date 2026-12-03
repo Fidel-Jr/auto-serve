@@ -1323,6 +1323,9 @@ namespace AutoServe.Migrations
                     b.Property<int?>("IssuedBy")
                         .HasColumnType("int");
 
+                    b.Property<int?>("IssuedToTechnicianId")
+                        .HasColumnType("int");
+
                     b.Property<decimal?>("LineTotal")
                         .HasPrecision(10, 2)
                         .HasColumnType("decimal(10,2)");
@@ -1331,6 +1334,9 @@ namespace AutoServe.Migrations
                         .HasColumnType("int");
 
                     b.Property<int>("Quantity")
+                        .HasColumnType("int");
+
+                    b.Property<int>("QuantityIssued")
                         .HasColumnType("int");
 
                     b.Property<int>("RepairOrderId")
@@ -1356,6 +1362,8 @@ namespace AutoServe.Migrations
                     b.HasIndex("EstimateId");
 
                     b.HasIndex("IssuedBy");
+
+                    b.HasIndex("IssuedToTechnicianId");
 
                     b.HasIndex("PartId");
 
@@ -2076,6 +2084,11 @@ namespace AutoServe.Migrations
                         .HasForeignKey("IssuedBy")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("AutoServe.Entities.Technician.Technician", "IssuedToTechnician")
+                        .WithMany()
+                        .HasForeignKey("IssuedToTechnicianId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("AutoServe.Entities.Part.Part", "Part")
                         .WithMany()
                         .HasForeignKey("PartId")
@@ -2092,6 +2105,8 @@ namespace AutoServe.Migrations
                     b.Navigation("Estimate");
 
                     b.Navigation("IssuedByUser");
+
+                    b.Navigation("IssuedToTechnician");
 
                     b.Navigation("Part");
 

@@ -56,6 +56,9 @@ public static class MauiProgram
         builder.Services.AddScoped<IEstimatePdfService, EstimatePdfService>();
         builder.Services.AddScoped<IStockService, StockService>();
         builder.Services.AddScoped<IPartsCatalogService, PartsCatalogService>();
+        builder.Services.AddScoped<IPartsIssueService, PartsIssueService>();
+        builder.Services.AddScoped<IStockMovementsService, StockMovementsService>();
+        builder.Services.AddScoped<IPurchaseRequestPreviewService, PurchaseRequestPreviewService>();
         builder.Services.AddScoped<ISupplierService, SupplierService>();
         builder.Services.AddScoped<AuthStateProvider>();
         builder.Services.AddScoped<AuthenticationStateProvider>(serviceProvider =>

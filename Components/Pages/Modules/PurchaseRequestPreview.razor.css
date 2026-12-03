@@ -1,0 +1,365 @@
+.pon-page {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    padding: 4px 2px 32px;
+    color: #243746;
+}
+
+.pon-breadcrumb {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.pon-breadcrumb a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #5c7085;
+    text-decoration: none;
+}
+
+.pon-breadcrumb a:hover {
+    color: #d9550f;
+    text-decoration: underline;
+}
+
+.pon-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.pon-title {
+    margin: 0 0 8px;
+    font-family: "Space Grotesk", "Segoe UI", sans-serif;
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    color: #0d2b45;
+}
+
+.pon-subtitle {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    color: #64758a;
+    font-size: 14px;
+}
+
+.pon-branch-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border: 1px solid #dbe3ec;
+    border-radius: 7px;
+    background: #f7f9fc;
+    color: #385066;
+    font-weight: 600;
+    font-size: 13px;
+}
+
+.pon-note {
+    border: 1px solid #f0dcb8;
+    border-radius: 10px;
+    padding: 12px 15px;
+    background: #fdf8ee;
+    color: #7a5a1d;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.pon-alert {
+    border-radius: 10px;
+    padding: 12px 15px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.pon-alert-error {
+    border: 1px solid #f3c4c4;
+    background: #fdf1f1;
+    color: #a52a2a;
+}
+
+.pon-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 18px;
+    align-items: start;
+}
+
+.pon-main,
+.pon-side {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.pon-card {
+    overflow: hidden;
+    border: 1px solid #e3e9f1;
+    border-radius: 14px;
+    padding: 20px;
+    background: #fff;
+    box-shadow: 0 8px 20px rgba(13, 43, 69, 0.04);
+}
+
+.pon-card-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 18px;
+}
+
+.pon-card-title {
+    margin: 0;
+    color: #0d2b45;
+    font-family: "Space Grotesk", "Segoe UI", sans-serif;
+    font-size: 18px;
+    font-weight: 700;
+}
+
+.pon-part-name {
+    margin: 8px 0 0;
+    color: #1b3348;
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.pon-part-meta {
+    margin: 5px 0 0;
+    color: #728296;
+    font-size: 13px;
+}
+
+.pon-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px 18px;
+    margin: 0;
+}
+
+.pon-grid-3 {
+    margin-top: 18px;
+    padding-top: 18px;
+    border-top: 1px solid #edf1f6;
+}
+
+.pon-grid dt {
+    margin-bottom: 5px;
+    color: #728296;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.pon-grid dd {
+    margin: 0;
+    color: #243746;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.pon-description {
+    margin: 18px 0 0;
+    padding-top: 16px;
+    border-top: 1px solid #edf1f6;
+    color: #5c7085;
+    font-size: 13px;
+    line-height: 1.55;
+}
+
+.pon-ro-link {
+    color: #0d2b45;
+    font-size: 18px;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.pon-ro-link:hover {
+    color: #d9550f;
+    text-decoration: underline;
+}
+
+.pon-ro-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.pon-warn {
+    margin: 0;
+    border-radius: 8px;
+    padding: 11px 13px;
+    background: #fdf1dc;
+    color: #99620c;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.pon-stock-badge {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 6px;
+    padding: 5px 9px;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.pon-stock-in {
+    background: #e6f4ec;
+    color: #207548;
+}
+
+.pon-stock-low {
+    background: #fdf1dc;
+    color: #99620c;
+}
+
+.pon-stock-out {
+    background: #fbe9e9;
+    color: #b03434;
+}
+
+.pon-eyebrow {
+    margin: 0 0 8px;
+    color: #728296;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.pon-suggested {
+    display: block;
+    color: #0d2b45;
+    font-size: 44px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.pon-help {
+    margin: 9px 0 0;
+    color: #728296;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.pon-supplier {
+    margin: 8px 0 0;
+    color: #243746;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.45;
+}
+
+.pon-state {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 160px;
+    color: #728296;
+}
+
+.pon-notfound {
+    display: block;
+    min-height: 0;
+    padding: 28px;
+}
+
+.pon-notfound .pon-help {
+    margin-top: 10px;
+}
+
+.pon-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 18px;
+}
+
+.pon-btn {
+    display: inline-flex;
+    min-height: 40px;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 9px 15px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+    text-decoration: none;
+}
+
+.pon-btn-primary {
+    border-color: #0d2b45;
+    background: #0d2b45;
+    color: #fff;
+}
+
+.pon-btn-primary:hover {
+    border-color: #16466e;
+    background: #16466e;
+}
+
+.pon-btn-secondary {
+    border-color: #d4dee9;
+    background: #fff;
+    color: #213b51;
+}
+
+.pon-btn-secondary:hover {
+    border-color: #b9c8d8;
+    background: #f7f9fc;
+}
+
+.pon-spinner {
+    width: 16px;
+    height: 16px;
+    border: 2px solid #d4dee9;
+    border-top-color: #0d2b45;
+    border-radius: 50%;
+    animation: pon-spin 0.7s linear infinite;
+}
+
+@keyframes pon-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (max-width: 980px) {
+    .pon-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .pon-side {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 640px) {
+    .pon-title {
+        font-size: 24px;
+    }
+
+    .pon-grid,
+    .pon-side {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

@@ -37,7 +37,8 @@ public sealed record StockMovementRequest(
     int QuantityChange,
     StockReferenceType ReferenceType = StockReferenceType.None,
     int? ReferenceId = null,
-    string? Reason = null);
+    string? Reason = null,
+    decimal? UnitCost = null);
 
 public sealed record StockPostingResult(StockMovement? Movement, int? ApprovalRequestId)
 {
@@ -340,10 +341,15 @@ public sealed class StockService : IStockService
 
         var now = DateTime.UtcNow;
         var currentQuantity = stock?.QuantityOnHand ?? 0;
+        var unitCost = request.MovementType == MovementType.StockIn &&
+            request.UnitCost is > 0
+                ? request.UnitCost.Value
+                : part.CostPrice;
 
         if (!bypassApproval)
         {
-            var value = Math.Abs(quantityChange) * part.CostPrice;
+            var value = Math.Abs(quantityChange) *
+                (request.MovementType == MovementType.StockIn ? unitCost : part.CostPrice);
 
             if (value > branch.StockAdjustmentThreshold)
             {
@@ -406,7 +412,7 @@ public sealed class StockService : IStockService
             MovementType = (int)request.MovementType,
             QuantityChange = quantityChange,
             QuantityAfter = newQuantity,
-            UnitCost = part.CostPrice,
+            UnitCost = unitCost,
             ReferenceType = (int)request.ReferenceType,
             ReferenceId = referenceId,
             Reason = reason,

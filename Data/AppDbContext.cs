@@ -1011,6 +1011,7 @@ namespace AutoServe.Data
                 entity.Property(p => p.EstimateId).IsRequired();
                 entity.Property(p => p.Description).HasMaxLength(255).IsRequired();
                 entity.Property(p => p.Quantity).IsRequired();
+                entity.Property(p => p.QuantityIssued).IsRequired();
                 entity.Property(p => p.UnitPrice).HasPrecision(10, 2);
                 entity.Property(p => p.LineTotal).HasPrecision(10, 2);
                 entity.Property(p => p.EncodedBy).IsRequired();
@@ -1020,6 +1021,7 @@ namespace AutoServe.Data
                 entity.HasOne(p => p.RepairOrder).WithMany().HasForeignKey(p => p.RepairOrderId).OnDelete(DeleteBehavior.Cascade);
                 entity.HasOne(p => p.Estimate).WithMany().HasForeignKey(p => p.EstimateId).OnDelete(DeleteBehavior.Restrict);
                 entity.HasOne(p => p.Part).WithMany().HasForeignKey(p => p.PartId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(p => p.IssuedToTechnician).WithMany().HasForeignKey(p => p.IssuedToTechnicianId).OnDelete(DeleteBehavior.Restrict);
                 entity.HasOne(p => p.IssuedByUser).WithMany().HasForeignKey(p => p.IssuedBy).OnDelete(DeleteBehavior.Restrict);
                 entity.HasOne(p => p.EncodedByUser).WithMany().HasForeignKey(p => p.EncodedBy).OnDelete(DeleteBehavior.Restrict);
                 entity.HasQueryFilter(p => !p.IsDeleted);

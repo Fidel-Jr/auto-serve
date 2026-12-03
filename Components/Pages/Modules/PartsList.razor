@@ -237,6 +237,9 @@
 @code {
     private const int PageSize = 8;
 
+    [SupplyParameterFromQuery(Name = "search")]
+    public string? SearchQuery { get; set; }
+
     private PartCatalogStats stats = new(0, 0, 0, 0);
     private PartPage? result;
     private IReadOnlyList<PartCategory> categories = Array.Empty<PartCategory>();
@@ -268,6 +271,8 @@
 
     protected override async Task OnInitializedAsync()
     {
+        search = SearchQuery?.Trim() ?? string.Empty;
+
         var authState = await AuthStateProvider.GetAuthenticationStateAsync();
         var branch = authState.User.FindFirst("branch")?.Value;
 
