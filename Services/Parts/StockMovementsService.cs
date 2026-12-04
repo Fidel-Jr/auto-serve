@@ -279,7 +279,10 @@ public sealed class StockMovementsService : IStockMovementsService
                 line.QuantityIssued > 0 &&
                 line.RepairOrder != null &&
                 !line.RepairOrder.IsDeleted &&
-                line.RepairOrder.BranchId == branchId)
+                line.RepairOrder.BranchId == branchId &&
+                line.RepairOrder.Status != (int)RepairOrderStatus.Declined &&
+                line.RepairOrder.Status != (int)RepairOrderStatus.Cancelled &&
+                line.RepairOrder.Status != (int)RepairOrderStatus.Completed)
             .OrderBy(line => line.RepairOrder!.RoNumber)
             .ThenBy(line => line.Id)
             .ToListAsync(cancellationToken);

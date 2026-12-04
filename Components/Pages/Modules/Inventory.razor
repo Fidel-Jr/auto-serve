@@ -1,23 +1,187 @@
 @page "/inventory"
 @attribute [Authorize(Policy = Permissions.PartsView)]
+@using System.Globalization
+@using AutoServe.Services.Parts
+@inject ILowStockService LowStock
 
-<ModulePlaceholder Title="Inventory"
-                   Description="Parts catalog, stock levels, suppliers, and purchase requests.">
-    <div class="d-flex flex-wrap gap-2">
-        <AuthorizeView Policy="@Permissions.PartsIssue">
-            <button type="button" class="btn btn-primary">Issue parts</button>
-        </AuthorizeView>
-        <AuthorizeView Policy="@Permissions.PartsReceiveStock">
-            <button type="button" class="btn btn-outline-secondary">Receive stock</button>
-        </AuthorizeView>
-        <AuthorizeView Policy="@Permissions.PartsAdjustStock">
-            <button type="button" class="btn btn-outline-secondary">Adjust stock</button>
-        </AuthorizeView>
-        <AuthorizeView Policy="@Permissions.PartsEdit">
-            <button type="button" class="btn btn-outline-secondary">Manage parts</button>
-        </AuthorizeView>
-        <AuthorizeView Policy="@Permissions.SuppliersEdit">
-            <button type="button" class="btn btn-outline-secondary">Manage suppliers</button>
-        </AuthorizeView>
-    </div>
-</ModulePlaceholder>
+<div class="inv-page">
+    <header class="inv-header">
+        <div>
+            <h1 class="inv-title">Inventory</h1>
+            <p class="inv-subtitle">
+                <span class="inv-branch-chip">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4 21V8l8-3 8 3v13" />
+                        <path d="M9 21v-5h6v5" />
+                        <path d="M9 11h.01M15 11h.01M9 14h.01M15 14h.01" />
+                    </svg>
+                    @(dashboard is null ? "Inventory" : BranchLabel)
+                </span>
+                <span>@DateTime.Now.ToString("dddd, MMMM d, yyyy", CultureInfo.InvariantCulture)</span>
+            </p>
+        </div>
+
+        <div class="inv-actions">
+            <AuthorizeView Policy="@Permissions.PartsReceiveStock">
+                <Authorized>
+                    <a class="inv-btn inv-btn-outline" href="/stock-movements/new">New stock movement</a>
+                </Authorized>
+            </AuthorizeView>
+            <AuthorizeView Policy="@Permissions.PartsRequestPurchaseOrder">
+                <Authorized>
+                    <a class="inv-btn inv-btn-primary" href="/purchase-orders/new">New purchase request</a>
+                </Authorized>
+            </AuthorizeView>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="inv-alert" role="alert">@errorMessage</div>
+    }
+
+    @if (isLoading)
+    {
+        <section class="inv-card inv-state" role="status">
+            <span class="inv-spinner" aria-hidden="true"></span>
+            <span>Loading inventory...</span>
+        </section>
+    }
+    else if (dashboard is null)
+    {
+        <section class="inv-card inv-state">
+            <h2 class="inv-state-title">Inventory unavailable</h2>
+            <p>The stock dashboard could not be loaded.</p>
+        </section>
+    }
+    else
+    {
+        <section class="inv-stats">
+            <article class="inv-stat">
+                <span class="inv-stat-label">Parts to reorder</span>
+                <strong class="inv-stat-value">@dashboard.Summary.PartsToReorder</strong>
+                <span class="inv-stat-note">At or below reorder level</span>
+            </article>
+            <article class="inv-stat">
+                <span class="inv-stat-label">Low stock</span>
+                <strong class="inv-stat-value">@dashboard.Summary.LowStock</strong>
+                <span class="inv-stat-note">@dashboard.Summary.OutOfStock out of stock</span>
+            </article>
+            <article class="inv-stat">
+                <span class="inv-stat-label">On order</span>
+                <strong class="inv-stat-value">@dashboard.Summary.OnOrder</strong>
+                <span class="inv-stat-note">Covered by open purchase orders</span>
+            </article>
+            <article class="inv-stat">
+                <span class="inv-stat-label">Needed by repairs</span>
+                <strong class="inv-stat-value">@dashboard.Summary.NeededByRepairs</strong>
+                <span class="inv-stat-note">Approved parts not yet issued</span>
+            </article>
+        </section>
+
+        <section class="inv-card inv-low-card">
+            <header class="inv-card-head">
+                <div class="inv-card-title-row">
+                    <h2 class="inv-card-title">Low stock</h2>
+                    <span class="inv-count">@dashboard.Summary.PartsToReorder</span>
+                </div>
+                <a class="inv-viewall" href="/low-stock">View all</a>
+            </header>
+
+            @if (dashboard.TopRows.Count == 0)
+            {
+                <p class="inv-empty">Every part is above its reorder level.</p>
+            }
+            else
+            {
+                <div class="inv-low-list">
+                    @foreach (var row in dashboard.TopRows)
+                    {
+                        <article class="inv-low-row">
+                            <div class="inv-low-info">
+                                <p class="inv-low-title">@row.PartName</p>
+                                <p class="inv-low-meta">
+                                    @row.QuantityOnHand on hand · reorder at @row.ReorderLevel
+                                    @if (context?.CanSelectBranch == true)
+                                    {
+                                        <span> · @row.BranchName (@row.BranchCode)</span>
+                                    }
+                                    @if (row.OnOrderQuantity > 0)
+                                    {
+                                        <span class="inv-low-order"> · @OnOrderText(row)</span>
+                                    }
+                                </p>
+                            </div>
+
+                            <div class="inv-low-side">
+                                <span class="inv-status @(row.IsOutOfStock ? "inv-status-out" : "inv-status-low")">
+                                    @row.StatusText
+                                </span>
+                                @if (row.CanRequestPurchase)
+                                {
+                                    <a class="inv-btn inv-btn-primary inv-btn-sm"
+                                       href="@($"/purchase-orders/new?partId={row.PartId}&quantity={row.SuggestedQuantity}")">
+                                        Request purchase
+                                    </a>
+                                }
+                                else if (row.IsCoveredByOrder)
+                                {
+                                    <span class="inv-badge">On order</span>
+                                }
+                            </div>
+                        </article>
+                    }
+                </div>
+            }
+
+            <footer class="inv-low-foot">
+                <span>Parts at or below their reorder level for this branch.</span>
+                <a href="/low-stock">See all low-stock parts</a>
+            </footer>
+        </section>
+    }
+</div>
+
+@code {
+    private LowStockContext? context;
+    private LowStockDashboard? dashboard;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    private string BranchLabel => context is null
+        ? "Inventory"
+        : context.CanSelectBranch
+            ? "All branches"
+            : $"{context.BranchName} ({context.BranchCode})";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            context = await LowStock.GetContextAsync();
+            dashboard = await LowStock.GetDashboardAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = exception is UnauthorizedAccessException
+                ? exception.Message
+                : "The inventory dashboard could not be loaded. Please try again.";
+            dashboard = null;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static string OnOrderText(LowStockRow row) =>
+        string.Join(
+            " + ",
+            row.OnOrderLines.Select(line => $"{line.PoNumber} ({line.StatusText.ToLowerInvariant()})"));
+}

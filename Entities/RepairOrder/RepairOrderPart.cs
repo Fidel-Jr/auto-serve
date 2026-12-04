@@ -22,12 +22,14 @@ public class RepairOrderPart
     public decimal? LineTotal { get; set; }
     public int Status { get; set; }
     public int QuantityIssued { get; set; }
+    public int QuantityUsed { get; set; }
     public int? IssuedToTechnicianId { get; set; }
     public TechnicianEntity? IssuedToTechnician { get; set; }
     public int? IssuedBy { get; set; }
     public User? IssuedByUser { get; set; }
     public DateTime? IssuedAt { get; set; }
     public int? StockMovementId { get; set; }
+    public DateTime? PartsArrivedAt { get; set; }
     public int EncodedBy { get; set; }
     public User? EncodedByUser { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

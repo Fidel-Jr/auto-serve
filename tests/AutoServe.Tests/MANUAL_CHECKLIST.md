@@ -88,3 +88,25 @@ Prerequisites:
 - [ ] Edit the revision's lines, discount, and notes, then save.
 - [ ] Send the revision: expect the old estimate to become `Superseded`, an audit log entry for the revised send, a status history entry, and the RO to remain `Estimate Sent`.
 - [ ] Compare versions `1` and `2`: expect added/removed lines, quantity/price/status changes, and changed totals to be listed.
+
+## 10. Approvals inbox
+
+- [ ] As Inventory Staff, raise a purchase request and a stock adjustment over the branch threshold: expect both to wait for approval and no stock movement yet.
+- [ ] As Branch Manager, confirm the navigation has no Approvals entry and the Estimates page still shows discount approvals.
+- [ ] As Administrator, open Approvals: expect the purchase request and the stock adjustment in one list with reference, value, reason, and requester.
+- [ ] Try to open Approvals as Branch Manager or Inventory Staff: expect the `Only the Owner or an Administrator` error and no list.
+- [ ] Approve the stock adjustment: expect the movement posted, the quantity on hand updated, and the request to leave the list.
+- [ ] Approve the purchase request: expect the order to move to Approved so Inventory Staff can place it.
+- [ ] Reject a purchase request without a reason: expect validation; with a reason, expect Rejected and the reason stored.
+- [ ] Decide a request whose requester is the same account: expect `You cannot decide your own request` and no change.
+
+## 11. Start work and awaiting parts
+
+- [ ] Open an `Approved` repair order with at least one approved part line: expect `Start work` and `Mark awaiting parts` actions.
+- [ ] Start work: expect the status to move to `In Progress` and the status history to record the change.
+- [ ] Mark awaiting parts with no line selected: expect the confirm button to stay disabled and no status change.
+- [ ] Mark awaiting parts with a missing line selected: expect `Awaiting Parts`, and the status history remarks to list the chosen line and remaining quantity.
+- [ ] Open the repair order from the list's `Awaiting Parts` tab: expect the tab count and row status.
+- [ ] As Inventory Staff, issue part of the missing quantity: expect the repair order to stay `Awaiting Parts`.
+- [ ] Issue the rest of every approved part line: expect the repair order to return to `In Progress` automatically and the `Parts arrived` banner on the detail page.
+- [ ] Open an `Awaiting Parts` repair order: expect no `Start work` button; it resumes automatically once the parts are issued.

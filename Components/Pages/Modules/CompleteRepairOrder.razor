@@ -1,0 +1,536 @@
+@page "/repair-orders/{Id:int}/complete"
+@attribute [Authorize(Policy = Permissions.RepairOrdersComplete)]
+@using AutoServe.Entities.RepairOrder
+@using AutoServe.Services.RepairOrders
+@inject IRepairOrderService RepairOrderService
+@inject NavigationManager Navigation
+
+<div class="roc-page">
+    <nav class="roc-breadcrumb" aria-label="Breadcrumb">
+        <a href="@($"/repair-orders/{Id}")">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15"
+                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 12H5M11 18l-6-6 6-6" />
+            </svg>
+            @(context is null ? "Back to repair order" : $"Back to {context.RoNumber}")
+        </a>
+    </nav>
+
+    @if (isLoading)
+    {
+        <section class="roc-card roc-state" role="status">
+            <span class="roc-spinner" aria-hidden="true"></span>
+            <span>Loading repair order...</span>
+        </section>
+    }
+    else if (context is null)
+    {
+        <section class="roc-card roc-state">
+            <h1 class="roc-state-title">Repair order not found</h1>
+            <p>@(loadError ?? "This repair order may have been removed or belongs to another branch.")</p>
+            <a class="roc-btn roc-btn-secondary" href="/repair-orders">Back to repair orders</a>
+        </section>
+    }
+    else if (IsBlocked)
+    {
+        <section class="roc-card roc-state">
+            <h1 class="roc-state-title">Complete repair order</h1>
+            <p>
+                Only repair orders that are In Progress can be completed. This repair order is
+                @context.StatusText.
+            </p>
+            <a class="roc-btn roc-btn-secondary" href="@($"/repair-orders/{Id}")">Back to repair order</a>
+        </section>
+    }
+    else
+    {
+        <header class="roc-header">
+            <div class="roc-title-row">
+                <h1 class="roc-title">Complete repair order</h1>
+                <span class="roc-status roc-status-@context.Status">@context.StatusText</span>
+            </div>
+            <p class="roc-subtitle">
+                Enter what the technician wrote on the returned job card: the hours worked and the
+                parts actually used. Unused parts go back to stock.
+            </p>
+        </header>
+
+        @if (IsCompleted)
+        {
+            <div class="roc-alert roc-alert-success" role="status">
+                @CompletedSummary
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(formError))
+        {
+            <div class="roc-alert roc-alert-error" role="alert">@formError</div>
+        }
+
+        <section class="roc-info">
+            <div class="roc-info-item">
+                <span class="roc-eyebrow">Repair order</span>
+                <strong>@context.RoNumber</strong>
+                <span class="roc-info-meta">@context.BranchName (@context.BranchCode)</span>
+            </div>
+            <div class="roc-info-item">
+                <span class="roc-eyebrow">Customer</span>
+                <strong>@context.CustomerName</strong>
+                <span class="roc-info-meta">@(context.IsCompany ? "Company" : "Individual")</span>
+            </div>
+            <div class="roc-info-item">
+                <span class="roc-eyebrow">Vehicle</span>
+                <strong>@context.VehiclePlate</strong>
+                <span class="roc-info-meta">@VehicleLine</span>
+            </div>
+            <div class="roc-info-item">
+                <span class="roc-eyebrow">Technician</span>
+                <strong>@context.TechnicianName</strong>
+                <span class="roc-info-meta">
+                    @if (context.JobCardReturnedAt is { } returnedAt)
+                    {
+                        @($"Job card returned {FormatDate(returnedAt)}")
+                    }
+                    else
+                    {
+                        @("Job card returned")
+                    }
+                </span>
+            </div>
+        </section>
+
+        <div class="roc-layout">
+            <div class="roc-main">
+                <section class="roc-card">
+                    <h2 class="roc-card-title">Labor performed</h2>
+                    <p class="roc-card-copy">
+                        Approved services only. The hours default to the estimate. Change them to what
+                        the technician wrote.
+                    </p>
+
+                    @if (context.LaborLines.Count == 0)
+                    {
+                        <p class="roc-empty-note">This repair order has no approved labor lines.</p>
+                    }
+                    else
+                    {
+                        <div class="roc-table-scroll">
+                            <table class="roc-table roc-labor-table">
+                                <thead>
+                                    <tr>
+                                        <th>Service</th>
+                                        <th class="roc-num">Estimated hours</th>
+                                        <th class="roc-num roc-actual-col">Actual hours</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var line in context.LaborLines)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <strong class="roc-line-name">@line.Description</strong>
+                                                <span class="roc-line-meta">@line.CategoryName</span>
+                                            </td>
+                                            <td class="roc-num">@line.EstimatedHours.ToString("0.00")</td>
+                                            <td class="roc-num roc-actual-col">
+                                                <input class="roc-input roc-hours-input" type="number"
+                                                       min="0.01" max="999.99" step="0.01"
+                                                       disabled="@IsCompleted"
+                                                       value="@HoursFor(line)"
+                                                       @onchange="change => UpdateHours(line.Id, change)" />
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </section>
+
+                <section class="roc-card">
+                    <h2 class="roc-card-title">Parts used</h2>
+                    <p class="roc-card-copy">
+                        Enter how many of the issued parts were actually used. The rest return to
+                        @context.BranchName stock.
+                    </p>
+
+                    @if (context.PartLines.Count == 0)
+                    {
+                        <p class="roc-empty-note">This repair order has no approved part lines.</p>
+                    }
+                    else
+                    {
+                        <div class="roc-table-scroll">
+                            <table class="roc-table roc-parts-table">
+                                <thead>
+                                    <tr>
+                                        <th>Part</th>
+                                        <th class="roc-num">Approved</th>
+                                        <th class="roc-num">Issued</th>
+                                        <th class="roc-num roc-used-col">Used</th>
+                                        <th class="roc-num">Returned to stock</th>
+                                        <th>Check</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var line in context.PartLines)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <strong class="roc-line-name">@line.Description</strong>
+                                                <span class="roc-line-meta">@line.PartNo</span>
+                                            </td>
+                                            <td class="roc-num">@line.QuantityApproved</td>
+                                            <td class="roc-num">@line.QuantityIssued</td>
+                                            <td class="roc-num roc-used-col">
+                                                <input class="roc-input roc-used-input" type="number"
+                                                       min="0" max="@line.QuantityIssued" step="1"
+                                                       disabled="@(IsCompleted || line.QuantityIssued == 0)"
+                                                       value="@UsedFor(line)"
+                                                       @onchange="change => UpdateUsed(line.Id, change)" />
+                                            </td>
+                                            <td class="roc-num roc-returned">@ReturnedFor(line)</td>
+                                            <td>
+                                                @if (line.QuantityIssued < line.QuantityApproved)
+                                                {
+                                                    <a class="roc-check roc-check-warn" href="/parts-to-issue">
+                                                        Issue the remaining parts first
+                                                    </a>
+                                                }
+                                                else
+                                                {
+                                                    <span class="roc-check roc-check-ok">Ready</span>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+
+                        @if (MissingPartLines.Count > 0)
+                        {
+                            <div class="roc-note roc-note-warn">
+                                Every approved part line must be fully issued before completion.
+                                <a href="/parts-to-issue">Issue the remaining parts first.</a>
+                            </div>
+                        }
+                    }
+                </section>
+
+                <section class="roc-card">
+                    <h2 class="roc-card-title">
+                        Completion note <span class="roc-optional">(optional)</span>
+                    </h2>
+                    <textarea class="roc-input roc-textarea" rows="4" maxlength="1000"
+                              placeholder="Anything the next person should know about this repair."
+                              disabled="@IsCompleted"
+                              value="@completionNote"
+                              @oninput="change => completionNote = change.Value?.ToString() ?? string.Empty"></textarea>
+                </section>
+            </div>
+
+            <aside class="roc-sidebar">
+                <section class="roc-card roc-summary">
+                    <h2 class="roc-card-title">Before you complete</h2>
+
+                    <ul class="roc-checklist">
+                        <li class="roc-checklist-item @(AllHoursEntered ? "is-done" : "is-pending")">
+                            <span class="roc-check-dot" aria-hidden="true">@(AllHoursEntered ? "✓" : "•")</span>
+                            <span>Every labor line has hours</span>
+                        </li>
+                        <li class="roc-checklist-item @(MissingPartLines.Count == 0 ? "is-done" : "is-pending")">
+                            <span class="roc-check-dot" aria-hidden="true">
+                                @(MissingPartLines.Count == 0 ? "✓" : "!")
+                            </span>
+                            <span>
+                                @if (MissingPartLines.Count == 0)
+                                {
+                                    @:All approved parts are issued
+                                }
+                                else
+                                {
+                                    <a href="/parts-to-issue">Issue the remaining parts first</a>
+                                }
+                            </span>
+                        </li>
+                        <li class="roc-checklist-item @(AllUsesValid ? "is-done" : "is-pending")">
+                            <span class="roc-check-dot" aria-hidden="true">@(AllUsesValid ? "✓" : "•")</span>
+                            <span>Used plus returned equals issued</span>
+                        </li>
+                    </ul>
+
+                    <div class="roc-returning">
+                        <h3 class="roc-returning-title">Returning to stock</h3>
+                        @if (ReturningLines.Count == 0)
+                        {
+                            <p class="roc-returning-empty">Nothing to return.</p>
+                        }
+                        else
+                        {
+                            <ul class="roc-returning-list">
+                                @foreach (var line in ReturningLines)
+                                {
+                                    <li>
+                                        <span>@line.Description</span>
+                                        <strong>× @ReturnedFor(line)</strong>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </div>
+
+                    @if (IsCompleted)
+                    {
+                        <p class="roc-summary-note">
+                            This repair order has been completed and cannot be reopened.
+                        </p>
+                    }
+                    else
+                    {
+                        <button type="button" class="roc-btn roc-btn-primary roc-btn-block"
+                                disabled="@(!CanComplete)" @onclick="CompleteAsync">
+                            @(isSaving ? "Completing..." : "Mark as Completed")
+                        </button>
+                        <p class="roc-summary-note">
+                            Sets the repair order to Completed. It cannot be reopened.
+                        </p>
+                    }
+                </section>
+            </aside>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private RepairOrderCompletionContext? context;
+    private bool isLoading = true;
+    private bool isSaving;
+    private string? loadError;
+    private string? formError;
+    private string completionNote = string.Empty;
+    private readonly Dictionary<int, decimal> actualHours = new();
+    private readonly Dictionary<int, int> usedQuantities = new();
+
+    private bool IsInProgress =>
+        context is not null && context.Status == (int)RepairOrderStatus.InProgress;
+
+    private bool IsCompleted =>
+        context is not null && context.Status == (int)RepairOrderStatus.Completed;
+
+    private bool IsBlocked => context is not null && !IsInProgress && !IsCompleted;
+
+    private IReadOnlyList<RepairOrderCompletionPartRow> MissingPartLines =>
+        context?.PartLines
+            .Where(line => line.QuantityIssued < line.QuantityApproved)
+            .ToList()
+        ?? new List<RepairOrderCompletionPartRow>();
+
+    private IReadOnlyList<RepairOrderCompletionPartRow> ReturningLines =>
+        context?.PartLines
+            .Where(line => ReturnedFor(line) > 0)
+            .ToList()
+        ?? new List<RepairOrderCompletionPartRow>();
+
+    private bool AllHoursEntered =>
+        context is not null &&
+        context.LaborLines.All(line =>
+            actualHours.TryGetValue(line.Id, out var hours) &&
+            hours > 0 &&
+            hours <= 999.99m);
+
+    private bool AllUsesValid =>
+        context is not null &&
+        context.PartLines.All(line =>
+            usedQuantities.TryGetValue(line.Id, out var used) &&
+            used >= 0 &&
+            used <= line.QuantityIssued);
+
+    private bool CanComplete =>
+        IsInProgress &&
+        !isSaving &&
+        MissingPartLines.Count == 0 &&
+        AllHoursEntered &&
+        AllUsesValid;
+
+    private string CompletedSummary
+    {
+        get
+        {
+            if (context is null)
+            {
+                return "This repair order is now read-only.";
+            }
+
+            var summary = "Completed";
+            if (context.CompletedAt is { } completedAt)
+            {
+                summary += $" on {FormatDateTime(completedAt)}";
+            }
+            if (!string.IsNullOrWhiteSpace(context.CompletedByName))
+            {
+                summary += $" by {context.CompletedByName}";
+            }
+
+            return summary + ". This repair order is now read-only.";
+        }
+    }
+
+    private string VehicleLine
+    {
+        get
+        {
+            if (context is null)
+            {
+                return "—";
+            }
+
+            var parts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(context.VehicleDescription))
+            {
+                parts.Add(context.VehicleDescription);
+            }
+            if (context.VehicleModelYear > 0)
+            {
+                parts.Add(context.VehicleModelYear.ToString());
+            }
+
+            return parts.Count == 0 ? "—" : string.Join(", ", parts);
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        loadError = null;
+        formError = null;
+
+        try
+        {
+            context = await RepairOrderService.GetCompletionContextAsync(Id);
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            loadError = exception.Message;
+            context = null;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+
+        actualHours.Clear();
+        usedQuantities.Clear();
+
+        if (context is null)
+        {
+            return;
+        }
+
+        completionNote = context.CompletionNote ?? string.Empty;
+
+        foreach (var line in context.LaborLines)
+        {
+            actualHours[line.Id] = line.ActualHours is > 0
+                ? line.ActualHours.Value
+                : line.EstimatedHours;
+        }
+
+        foreach (var line in context.PartLines)
+        {
+            usedQuantities[line.Id] = IsInProgress
+                ? line.QuantityUsed > 0 ? line.QuantityUsed : line.QuantityIssued
+                : line.QuantityUsed;
+        }
+    }
+
+    private decimal HoursFor(RepairOrderCompletionLaborRow line) =>
+        actualHours.TryGetValue(line.Id, out var hours)
+            ? hours
+            : line.EstimatedHours;
+
+    private int UsedFor(RepairOrderCompletionPartRow line) =>
+        usedQuantities.TryGetValue(line.Id, out var used)
+            ? used
+            : line.QuantityUsed;
+
+    private int ReturnedFor(RepairOrderCompletionPartRow line) =>
+        Math.Max(0, line.QuantityIssued - UsedFor(line));
+
+    private void UpdateHours(int lineId, ChangeEventArgs change)
+    {
+        if (decimal.TryParse(
+            change.Value?.ToString(),
+            System.Globalization.NumberStyles.Number,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var hours))
+        {
+            actualHours[lineId] = hours;
+        }
+        else
+        {
+            actualHours[lineId] = 0;
+        }
+    }
+
+    private void UpdateUsed(int lineId, ChangeEventArgs change)
+    {
+        if (int.TryParse(change.Value?.ToString(), out var used))
+        {
+            usedQuantities[lineId] = used;
+        }
+        else
+        {
+            usedQuantities[lineId] = 0;
+        }
+    }
+
+    private async Task CompleteAsync()
+    {
+        if (!CanComplete || context is null)
+        {
+            return;
+        }
+
+        isSaving = true;
+        formError = null;
+
+        try
+        {
+            await RepairOrderService.CompleteAsync(new CompleteRepairOrderRequest(
+                Id,
+                context.LaborLines
+                    .Select(line => new CompleteRepairOrderLaborInput(line.Id, HoursFor(line)))
+                    .ToList(),
+                context.PartLines
+                    .Select(line => new CompleteRepairOrderPartInput(line.Id, UsedFor(line)))
+                    .ToList(),
+                completionNote));
+
+            await LoadAsync();
+        }
+        catch (Exception exception)
+        {
+            formError = exception.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private static string FormatDateTime(DateTime value) =>
+        value.ToLocalTime().ToString("MMM d, yyyy, h:mm tt");
+
+    private static string FormatDate(DateTime value) =>
+        value.ToLocalTime().ToString("MMM d, yyyy");
+}

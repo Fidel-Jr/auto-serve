@@ -3,6 +3,7 @@ using AutoServe.Entities;
 using AutoServe.Entities.RepairOrder;
 using AutoServe.Services.Auth;
 using Microsoft.EntityFrameworkCore;
+using Permissions = AutoServe.Services.Auth.Permissions;
 
 namespace AutoServe.Services.RepairOrders;
 
@@ -50,6 +51,17 @@ public sealed class StatusWorkflowService : IStatusWorkflowService
         "Owner"
     };
 
+    /// <summary>
+    /// Parts issuing runs on the inventory side, so Inventory Staff can complete the
+    /// automatic move back to In Progress once every approved part is issued.
+    /// </summary>
+    private static readonly string[] PartsResumeRoles =
+    {
+        RoleNames.ServiceAdvisor,
+        RoleNames.BranchManager,
+        RoleNames.InventoryStaff
+    };
+
     public static readonly IReadOnlyList<StatusTransition> Transitions = new[]
     {
         new StatusTransition(
@@ -65,6 +77,14 @@ public sealed class StatusWorkflowService : IStatusWorkflowService
             RepairOrderStatus.AwaitingEstimate,
             OperationalRoles),
         new StatusTransition(
+            RepairOrderStatus.Approved,
+            RepairOrderStatus.InProgress,
+            OperationalRoles),
+        new StatusTransition(
+            RepairOrderStatus.Approved,
+            RepairOrderStatus.AwaitingParts,
+            OperationalRoles),
+        new StatusTransition(
             RepairOrderStatus.EstimateSent,
             RepairOrderStatus.Approved,
             OperationalRoles),
@@ -138,7 +158,7 @@ public sealed class StatusWorkflowService : IStatusWorkflowService
         new StatusTransition(
             RepairOrderStatus.AwaitingParts,
             RepairOrderStatus.InProgress,
-            OperationalRoles),
+            PartsResumeRoles),
         new StatusTransition(
             RepairOrderStatus.InProgress,
             RepairOrderStatus.Completed,
@@ -261,6 +281,8 @@ public sealed class StatusWorkflowService : IStatusWorkflowService
                 $"{Display(fromStatus)} to {Display(request.ToStatus)}.");
         }
 
+        EnsureTransitionPermission(transition, roleName);
+
         if (transition.RequiresReason && remarks.Length == 0)
         {
             var reasonLabel = request.ToStatus == RepairOrderStatus.Declined
@@ -311,6 +333,27 @@ public sealed class StatusWorkflowService : IStatusWorkflowService
         });
 
         return repairOrder;
+    }
+
+    private void EnsureTransitionPermission(
+        StatusTransition transition,
+        string roleName)
+    {
+        if (transition.To == RepairOrderStatus.Completed)
+        {
+            _currentUser.EnsurePermission(Permissions.RepairOrdersComplete);
+            return;
+        }
+
+        if (transition.From == RepairOrderStatus.AwaitingParts &&
+            transition.To == RepairOrderStatus.InProgress &&
+            string.Equals(roleName, RoleNames.InventoryStaff, StringComparison.OrdinalIgnoreCase))
+        {
+            _currentUser.EnsurePermission(Permissions.PartsIssue);
+            return;
+        }
+
+        _currentUser.EnsurePermission(Permissions.RepairOrdersRecordWork);
     }
 
     private static string Display(RepairOrderStatus status) =>

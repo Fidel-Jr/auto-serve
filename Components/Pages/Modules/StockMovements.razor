@@ -4,6 +4,7 @@
 @using AutoServe.Services.Parts
 @inject IStockMovementsService MovementService
 @inject IStockService StockPosting
+@inject NavigationManager Navigation
 
 
 <div class="smv-page">
@@ -26,7 +27,7 @@
 
         @if (context?.CanPost == true)
         {
-            <button type="button" class="smv-btn smv-btn-primary" @onclick="OpenFormAsync">
+            <button type="button" class="smv-btn smv-btn-primary" @onclick="OpenForm">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
                      fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
                      stroke-linejoin="round" aria-hidden="true">
@@ -336,156 +337,6 @@
         }
     </section>
 
-    @if (showForm && formContext is not null)
-    {
-        <div class="smv-modal-backdrop" @onclick="CloseForm"></div>
-        <section class="smv-modal" role="dialog" aria-modal="true" aria-labelledby="newMovementTitle">
-            <div class="smv-modal-header">
-                <div>
-                    <h2 id="newMovementTitle" class="smv-modal-title">New stock movement</h2>
-                    <p class="smv-modal-subtitle">@formContext.BranchName (@formContext.BranchCode)</p>
-                </div>
-                <button type="button" class="smv-modal-close" aria-label="Close" @onclick="CloseForm">&times;</button>
-            </div>
-
-            <div class="smv-modal-body">
-                @if (!string.IsNullOrWhiteSpace(formError))
-                {
-                    <div class="smv-alert smv-alert-error" role="alert">@formError</div>
-                }
-
-                <div class="smv-field">
-                    <label class="smv-label" for="movementType">Movement type</label>
-                    <select id="movementType" class="smv-input smv-select"
-                            @bind="formType" @bind:after="OnFormTypeChanged">
-                        <option value="@MovementType.StockIn">Stock in</option>
-                        <option value="@MovementType.Return">Return</option>
-                        <option value="@MovementType.Damage">Damage</option>
-                        <option value="@MovementType.Adjustment">Adjustment</option>
-                    </select>
-                </div>
-
-                @if (formType == MovementType.Return)
-                {
-                    <div class="smv-field">
-                        <label class="smv-label" for="returnLine">Issued repair-order part</label>
-                        <select id="returnLine" class="smv-input smv-select"
-                                @bind="formReturnLineId" @bind:after="OnReturnLineChanged">
-                            <option value="0">Choose an issued part line</option>
-                            @foreach (var line in formContext.ReturnLines)
-                            {
-                                <option value="@line.RepairOrderPartId">
-                                    @line.RoNumber â€” @line.PartNo @line.EntityDescription (returns left: @line.QuantityRemaining)
-                                </option>
-                            }
-                        </select>
-                        @if (formContext.ReturnLines.Count == 0)
-                        {
-                            <p class="smv-help smv-help-warn">No issued parts can be returned in this branch.</p>
-                        }
-                    </div>
-                }
-                else
-                {
-                    <div class="smv-field">
-                        <label class="smv-label" for="movementPart">Part</label>
-                        <select id="movementPart" class="smv-input smv-select"
-                                @bind="formPartId" @bind:after="OnPartChanged">
-                            <option value="0">Choose a part</option>
-                            @foreach (var part in formContext.Parts)
-                            {
-                                <option value="@part.Id">@part.PartNo â€” @part.Name (on hand: @part.QuantityOnHand)</option>
-                            }
-                        </select>
-                    </div>
-                }
-
-                <div class="smv-summary">
-                    <div>
-                        <span class="smv-label">Current stock</span>
-                        <strong>@CurrentStock</strong>
-                    </div>
-                    <div>
-                        <span class="smv-label">Change</span>
-                        <strong class="@(SignedQuantity >= 0 ? "is-up" : "is-down")">
-                            @(SignedQuantity > 0 ? "+" : string.Empty)@SignedQuantity
-                        </strong>
-                    </div>
-                    <div>
-                        <span class="smv-label">Stock after</span>
-                        <strong class="@(StockAfter < 0 ? "is-down" : string.Empty)">@StockAfter</strong>
-                    </div>
-                </div>
-
-                <div class="smv-field-row">
-                    <div class="smv-field">
-                        <label class="smv-label" for="movementQuantity">Quantity</label>
-                        <input id="movementQuantity" class="smv-input" type="number" min="1"
-                               @bind="formQuantity" />
-                    </div>
-
-                    @if (formType == MovementType.StockIn)
-                    {
-                        <div class="smv-field">
-                            <label class="smv-label" for="movementUnitCost">Unit cost</label>
-                            <input id="movementUnitCost" class="smv-input" type="number" min="0" step="0.01"
-                                   @bind="formUnitCost" />
-                        </div>
-                    }
-
-                    @if (formType == MovementType.Adjustment)
-                    {
-                        <div class="smv-field">
-                            <label class="smv-label" for="adjustmentDirection">Direction</label>
-                            <select id="adjustmentDirection" class="smv-input smv-select"
-                                    @bind="formIncrease">
-                                <option value="true">Increase stock</option>
-                                <option value="false">Decrease stock</option>
-                            </select>
-                        </div>
-                    }
-                </div>
-
-                <div class="smv-field">
-                    <label class="smv-label" for="movementReason">
-                        Reason
-                        @if (ReasonRequired)
-                        {
-                            <span class="smv-required">Required</span>
-                        }
-                    </label>
-                    <textarea id="movementReason" class="smv-input smv-textarea" rows="3"
-                              placeholder="Why is the stock changing?"
-                              @bind="formReason"></textarea>
-                </div>
-
-                @if (StockAfter < 0)
-                {
-                    <div class="smv-note smv-note-danger">
-                        This movement would take stock below zero. Reduce the quantity or choose another direction.
-                    </div>
-                }
-                else if (WillNeedApproval)
-                {
-                    <div class="smv-note smv-note-warn">
-                        This movement is over the branch threshold of @Peso(formContext.StockAdjustmentThreshold).
-                        It will wait for Owner/Admin approval before posting.
-                    </div>
-                }
-            </div>
-
-            <div class="smv-modal-actions">
-                <button type="button" class="smv-btn smv-btn-secondary" @onclick="CloseForm" disabled="@isSaving">
-                    Cancel
-                </button>
-                <button type="button" class="smv-btn smv-btn-primary"
-                        disabled="@(isSaving || !CanSubmit)" @onclick="SubmitMovementAsync">
-                    @(isSaving ? "Recording..." : "Record movement")
-                </button>
-            </div>
-        </section>
-    }
-
     @if (selectedApproval is not null)
     {
         <div class="smv-modal-backdrop" @onclick="CloseDecision"></div>
@@ -548,7 +399,12 @@
     private StockMovementContext? context;
     private StockMovementPage? movements;
     private PendingStockAdjustmentPage? pending;
-    private StockMovementFormContext? formContext;
+
+    [SupplyParameterFromQuery(Name = "tab")]
+    public string? Tab { get; set; }
+
+    [SupplyParameterFromQuery(Name = "notice")]
+    public string? Notice { get; set; }
 
     private string search = string.Empty;
     private string typeFilter = string.Empty;
@@ -562,22 +418,12 @@
     private string? errorMessage;
     private string? successMessage;
 
-    private bool showForm;
-    private MovementType formType = MovementType.StockIn;
-    private int formPartId;
-    private int formReturnLineId;
-    private int formQuantity = 1;
-    private decimal? formUnitCost;
-    private string formReason = string.Empty;
-    private bool formIncrease = true;
-    private bool isSaving;
-    private string? formError;
-
     private PendingStockAdjustmentRow? selectedApproval;
     private bool isRejecting;
     private string decisionRemarks = string.Empty;
     private bool isDeciding;
     private string? decisionError;
+
 
     private string BranchLabel
     {
@@ -630,62 +476,18 @@
         ? 1
         : (int)Math.Ceiling(pending.TotalCount / (double)PageSize);
 
-    private StockReturnLineOption? SelectedReturnLine =>
-        formContext?.ReturnLines.FirstOrDefault(line => line.RepairOrderPartId == formReturnLineId);
-
-    private StockMovementPartOption? SelectedPart
-    {
-        get
-        {
-            if (formContext is null)
-            {
-                return null;
-            }
-
-            var partId = formType == MovementType.Return
-                ? SelectedReturnLine?.PartId ?? 0
-                : formPartId;
-
-            return formContext.Parts.FirstOrDefault(part => part.Id == partId);
-        }
-    }
-
-    private int CurrentStock => SelectedPart?.QuantityOnHand ?? 0;
-
-    private int SignedQuantity => formQuantity <= 0
-        ? 0
-        : formType switch
-        {
-            MovementType.StockIn or MovementType.Return => formQuantity,
-            MovementType.Damage => -formQuantity,
-            MovementType.Adjustment => formIncrease ? formQuantity : -formQuantity,
-            _ => 0
-        };
-
-    private int StockAfter => CurrentStock + SignedQuantity;
-
-    private bool ReasonRequired =>
-        formType is MovementType.StockIn or MovementType.Damage or MovementType.Adjustment;
-
-    private decimal EffectiveUnitCost => formType == MovementType.StockIn
-        ? formUnitCost is > 0 ? formUnitCost.Value : SelectedPart?.CostPrice ?? 0m
-        : SelectedPart?.CostPrice ?? 0m;
-
-    private bool WillNeedApproval =>
-        formContext is not null &&
-        SelectedPart is not null &&
-        Math.Abs(SignedQuantity) * EffectiveUnitCost > formContext.StockAdjustmentThreshold;
-
-    private bool CanSubmit =>
-        !isSaving &&
-        SelectedPart is not null &&
-        formQuantity > 0 &&
-        StockAfter >= 0 &&
-        (!ReasonRequired || !string.IsNullOrWhiteSpace(formReason)) &&
-        (formType != MovementType.Return || SelectedReturnLine is not null);
-
     protected override async Task OnInitializedAsync()
     {
+        if (string.Equals(Tab, "pending", StringComparison.OrdinalIgnoreCase))
+        {
+            activeTab = MovementTab.Pending;
+        }
+
+        if (!string.IsNullOrWhiteSpace(Notice))
+        {
+            successMessage = Notice;
+        }
+
         try
         {
             context = await MovementService.GetContextAsync();
@@ -698,6 +500,7 @@
 
         await LoadAsync();
     }
+
 
     private async Task SelectTabAsync(MovementTab tab)
     {
@@ -788,114 +591,9 @@
         await LoadAsync();
     }
 
-    private async Task OpenFormAsync()
+    private void OpenForm()
     {
-        try
-        {
-            formContext = await MovementService.GetFormContextAsync();
-            ResetForm();
-            showForm = true;
-        }
-        catch (Exception exception)
-        {
-            errorMessage = exception.Message;
-        }
-    }
-
-    private void ResetForm()
-    {
-        formType = MovementType.StockIn;
-        formPartId = 0;
-        formReturnLineId = 0;
-        formQuantity = 1;
-        formUnitCost = null;
-        formReason = string.Empty;
-        formIncrease = true;
-        formError = null;
-    }
-
-    private void CloseForm()
-    {
-        if (isSaving)
-        {
-            return;
-        }
-
-        showForm = false;
-    }
-
-    private void OnFormTypeChanged()
-    {
-        formPartId = 0;
-        formReturnLineId = 0;
-        formQuantity = 1;
-        formUnitCost = null;
-        formReason = string.Empty;
-        formIncrease = true;
-        formError = null;
-    }
-
-    private void OnPartChanged()
-    {
-        formUnitCost = SelectedPart?.CostPrice;
-        formError = null;
-    }
-
-    private void OnReturnLineChanged()
-    {
-        formUnitCost = SelectedPart?.CostPrice;
-        formQuantity = SelectedReturnLine is null ? 1 : Math.Max(1, SelectedReturnLine.QuantityRemaining);
-        formError = null;
-    }
-
-    private async Task SubmitMovementAsync()
-    {
-        if (!CanSubmit || SelectedPart is null)
-        {
-            return;
-        }
-
-        isSaving = true;
-        formError = null;
-        successMessage = null;
-
-        try
-        {
-            var result = await MovementService.PostAsync(new PostStockMovementRequest(
-                formType,
-                SelectedPart.Id,
-                formQuantity,
-                formType == MovementType.StockIn ? formUnitCost : null,
-                formReason,
-                formIncrease,
-                formType == MovementType.Return ? formReturnLineId : null));
-
-            showForm = false;
-
-            if (result.RequiresApproval)
-            {
-                successMessage =
-                    "Waiting for Owner/Admin approval. The movement has not been posted yet.";
-                activeTab = MovementTab.Pending;
-                pendingPage = 1;
-            }
-            else
-            {
-                successMessage = $"Recorded {StockMovementText.MovementTypeLabel((int)formType)} movement for {SelectedPart.PartNo}.";
-                activeTab = MovementTab.History;
-                page = 1;
-            }
-
-            await LoadAsync();
-        }
-        catch (Exception exception)
-        {
-            formError = exception.Message;
-        }
-        finally
-        {
-            isSaving = false;
-        }
+        Navigation.NavigateTo("/stock-movements/new");
     }
 
     private void OpenDecision(PendingStockAdjustmentRow row, bool reject)

@@ -1,0 +1,401 @@
+@page "/low-stock"
+@attribute [Authorize(Policy = Permissions.PartsView)]
+@using AutoServe.Services.Parts
+@inject ILowStockService LowStockService
+@inject NavigationManager Navigation
+
+<div class="ls-page">
+    <header class="ls-header">
+        <div>
+            <h1 class="ls-title">Low stock</h1>
+            <p class="ls-subtitle">
+                <span class="ls-branch-chip">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4 21V8l8-3 8 3v13" />
+                        <path d="M9 21v-5h6v5" />
+                        <path d="M9 11h.01M15 11h.01M9 14h.01M15 14h.01" />
+                    </svg>
+                    @if (context is null)
+                    {
+                        @:Loading
+                    }
+                    else if (context.CanSelectBranch)
+                    {
+                        @:All branches
+                    }
+                    else
+                    {
+                        @($"{context.BranchName} ({context.BranchCode})")
+                    }
+                </span>
+                Parts at or below their reorder level for this branch.
+            </p>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="ls-alert ls-alert-error" role="alert">@errorMessage</div>
+    }
+
+    @if (isLoading)
+    {
+        <section class="ls-card ls-state" role="status">
+            <span class="ls-spinner" aria-hidden="true"></span>
+            <span>Loading low-stock parts...</span>
+        </section>
+    }
+    else if (context is null)
+    {
+        <section class="ls-card ls-state">
+            <h2 class="ls-state-title">Low stock unavailable</h2>
+            <p>The low-stock list could not be loaded.</p>
+            <a class="ls-btn ls-btn-secondary" href="/inventory">Back to inventory</a>
+        </section>
+    }
+    else
+    {
+        <section class="ls-stats">
+            <article class="ls-stat">
+                <span class="ls-stat-label">Parts to reorder</span>
+                <strong class="ls-stat-value">@summary.PartsToReorder</strong>
+                <span class="ls-stat-note">At or below reorder level</span>
+            </article>
+            <article class="ls-stat">
+                <span class="ls-stat-label">Out of stock</span>
+                <strong class="ls-stat-value">@summary.OutOfStock</strong>
+                <span class="ls-stat-note">None on hand</span>
+            </article>
+            <article class="ls-stat">
+                <span class="ls-stat-label">On order</span>
+                <strong class="ls-stat-value">@summary.OnOrder</strong>
+                <span class="ls-stat-note">Open purchase orders</span>
+            </article>
+            <article class="ls-stat">
+                <span class="ls-stat-label">Needed by repairs</span>
+                <strong class="ls-stat-value">@summary.NeededByRepairs</strong>
+                <span class="ls-stat-note">Approved parts not yet issued</span>
+            </article>
+        </section>
+
+        <section class="ls-card">
+            <div class="ls-tabs" role="tablist" aria-label="Stock status">
+                <button type="button" class="ls-tab @(status == LowStockStatusFilter.All ? "is-active" : string.Empty)"
+                        disabled="@isRefreshing" @onclick="() => SetStatusAsync(LowStockStatusFilter.All)">
+                    All <span class="ls-tab-count">@summary.PartsToReorder</span>
+                </button>
+                <button type="button" class="ls-tab @(status == LowStockStatusFilter.OutOfStock ? "is-active" : string.Empty)"
+                        disabled="@isRefreshing" @onclick="() => SetStatusAsync(LowStockStatusFilter.OutOfStock)">
+                    Out of stock <span class="ls-tab-count">@summary.OutOfStock</span>
+                </button>
+                <button type="button" class="ls-tab @(status == LowStockStatusFilter.LowStock ? "is-active" : string.Empty)"
+                        disabled="@isRefreshing" @onclick="() => SetStatusAsync(LowStockStatusFilter.LowStock)">
+                    Low stock <span class="ls-tab-count">@summary.LowStock</span>
+                </button>
+            </div>
+
+            <div class="ls-filters">
+                <div class="ls-field ls-search-field">
+                    <label class="ls-label" for="lowStockSearch">Search part</label>
+                    <div class="ls-search">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                             fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                             stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="11" cy="11" r="6.5" />
+                            <path d="M20 20l-3.5-3.5" />
+                        </svg>
+                        <input id="lowStockSearch" class="ls-input" type="search"
+                               placeholder="Part name or number"
+                               value="@search" @oninput="OnSearchInput" />
+                    </div>
+                </div>
+
+                <div class="ls-field">
+                    <label class="ls-label" for="lowStockCategory">Category</label>
+                    <select id="lowStockCategory" class="ls-input ls-select"
+                            value="@categoryId" @onchange="OnCategoryChanged">
+                        <option value="0">All categories</option>
+                        @foreach (var category in context.Categories)
+                        {
+                            <option value="@category.Id">@category.Name</option>
+                        }
+                    </select>
+                </div>
+            </div>
+
+            @if (groups.Count == 0)
+            {
+                <div class="ls-empty">
+                    <strong>No parts match these filters.</strong>
+                    <span>Parts appear here when stock is at or below its reorder level.</span>
+                </div>
+            }
+            else
+            {
+                <div class="ls-table-scroll">
+                    <table class="ls-table">
+                        <thead>
+                            <tr>
+                                <th>Part</th>
+                                <th class="ls-num">Stock</th>
+                                <th class="ls-num">Reorder level</th>
+                                <th class="ls-num">Shortfall</th>
+                                <th>On order</th>
+                                <th class="ls-num">Waiting on repair orders</th>
+                                <th class="ls-num">Suggested</th>
+                                @if (context.CanRequestPurchase)
+                                {
+                                    <th class="ls-action-col"><span class="ls-visually-hidden">Action</span></th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var group in groups)
+                            {
+                                @if (context.CanSelectBranch)
+                                {
+                                    <tr class="ls-group-row">
+                                        <td colspan="@(context.CanRequestPurchase ? 8 : 7)">
+                                            <span class="ls-group-name">@group.BranchName</span>
+                                            <span class="ls-group-code">@group.BranchCode</span>
+                                        </td>
+                                    </tr>
+                                }
+
+                                @foreach (var row in group.Items)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="ls-part-line">
+                                                <div>
+                                                    <strong class="ls-part-name">@row.PartName</strong>
+                                                    <span class="ls-part-meta">@row.PartNo · @row.CategoryName</span>
+                                                </div>
+                                                <span class="ls-status @(row.IsOutOfStock ? "ls-status-out" : "ls-status-low")">
+                                                    @row.StatusText
+                                                </span>
+                                            </div>
+                                        </td>
+                                        <td class="ls-num">
+                                            <strong>@row.QuantityOnHand</strong>
+                                            <span class="ls-sub">on hand</span>
+                                        </td>
+                                        <td class="ls-num">@row.ReorderLevel</td>
+                                        <td class="ls-num">@row.Shortfall</td>
+                                        <td>
+                                            @if (row.OnOrderLines.Count == 0)
+                                            {
+                                                <span class="ls-muted">—</span>
+                                            }
+                                            else
+                                            {
+                                                @foreach (var line in row.OnOrderLines)
+                                                {
+                                                    <span class="ls-order-line">
+                                                        <strong>@line.Quantity</strong> · @line.PoNumber
+                                                        <span class="ls-order-status">(@line.StatusText)</span>
+                                                    </span>
+                                                }
+                                            }
+                                        </td>
+                                        <td class="ls-num">@row.WaitingOnRepairOrders</td>
+                                        <td class="ls-num ls-suggested">@row.SuggestedQuantity</td>
+                                        @if (context.CanRequestPurchase)
+                                        {
+                                            <td class="ls-action-col">
+                                                @if (row.CanRequestPurchase)
+                                                {
+                                                    <a class="ls-btn ls-btn-primary ls-btn-sm"
+                                                       href="@RequestHref(row)">
+                                                        Request purchase
+                                                    </a>
+                                                }
+                                                else if (row.IsCoveredByOrder)
+                                                {
+                                                    <span class="ls-badge ls-badge-order">On order</span>
+                                                }
+                                            </td>
+                                        }
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <footer class="ls-footer">
+                    <span>
+                        Showing @ShowingFrom–@ShowingTo of @totalCount
+                        @(totalCount == 1 ? "part" : "parts")
+                    </span>
+                    <div class="ls-pager">
+                        <button type="button" class="ls-btn ls-btn-secondary ls-btn-sm"
+                                disabled="@(page <= 1 || isRefreshing)" @onclick="PreviousPageAsync">
+                            Previous
+                        </button>
+                        <button type="button" class="ls-btn ls-btn-secondary ls-btn-sm"
+                                disabled="@(page >= TotalPages || isRefreshing)" @onclick="NextPageAsync">
+                            Next
+                        </button>
+                    </div>
+                </footer>
+            }
+        </section>
+
+        <p class="ls-footnote">
+            A part is listed when its stock is at or below its reorder level for that branch.
+            Suggested quantity refills to twice the reorder level.
+        </p>
+    }
+</div>
+
+@code {
+    private const int PageSize = 25;
+
+    private LowStockContext? context;
+    private LowStockSummary summary = new(0, 0, 0, 0, 0);
+    private IReadOnlyList<LowStockBranchGroup> groups = Array.Empty<LowStockBranchGroup>();
+    private bool isLoading = true;
+    private bool isRefreshing;
+    private string? errorMessage;
+    private string search = string.Empty;
+    private int categoryId;
+    private LowStockStatusFilter status = LowStockStatusFilter.All;
+    private int page = 1;
+    private int totalCount;
+    private CancellationTokenSource? searchCts;
+
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(totalCount / (double)PageSize));
+    private int ShowingFrom => totalCount == 0 ? 0 : ((page - 1) * PageSize) + 1;
+    private int ShowingTo => Math.Min(totalCount, page * PageSize);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            context = await LowStockService.GetContextAsync();
+            await LoadPageAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = exception is UnauthorizedAccessException
+                ? exception.Message
+                : "The low-stock list could not be loaded. Please try again.";
+            context = null;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadPageAsync()
+    {
+        var result = await LowStockService.GetPageAsync(new LowStockFilter(
+            search,
+            categoryId > 0 ? categoryId : null,
+            status,
+            page,
+            PageSize));
+
+        groups = result.Groups;
+        summary = result.Summary;
+        totalCount = result.TotalCount;
+
+        if (page > TotalPages && TotalPages > 0)
+        {
+            page = TotalPages;
+            await LoadPageAsync();
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        isRefreshing = true;
+        errorMessage = null;
+
+        try
+        {
+            await LoadPageAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isRefreshing = false;
+        }
+    }
+
+    private async Task SetStatusAsync(LowStockStatusFilter next)
+    {
+        if (status == next)
+        {
+            return;
+        }
+
+        status = next;
+        page = 1;
+        await ReloadAsync();
+    }
+
+    private async Task OnCategoryChanged(ChangeEventArgs change)
+    {
+        categoryId = int.TryParse(change.Value?.ToString(), out var value) ? value : 0;
+        page = 1;
+        await ReloadAsync();
+    }
+
+    private async Task OnSearchInput(ChangeEventArgs change)
+    {
+        search = change.Value?.ToString() ?? string.Empty;
+        page = 1;
+
+        searchCts?.Cancel();
+        searchCts?.Dispose();
+        searchCts = new CancellationTokenSource();
+        var token = searchCts.Token;
+
+        try
+        {
+            await Task.Delay(300, token);
+            await InvokeAsync(ReloadAsync);
+        }
+        catch (TaskCanceledException)
+        {
+        }
+    }
+
+    private async Task PreviousPageAsync()
+    {
+        if (page <= 1)
+        {
+            return;
+        }
+
+        page--;
+        await ReloadAsync();
+    }
+
+    private async Task NextPageAsync()
+    {
+        if (page >= TotalPages)
+        {
+            return;
+        }
+
+        page++;
+        await ReloadAsync();
+    }
+
+    private static string RequestHref(LowStockRow row) =>
+        $"/purchase-orders/new?partId={row.PartId}&quantity={row.SuggestedQuantity}";
+}

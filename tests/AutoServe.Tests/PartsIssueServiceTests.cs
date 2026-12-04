@@ -4,6 +4,7 @@ using AutoServe.Entities.RepairOrder;
 using AutoServe.Entities.Technician;
 using AutoServe.Services.Auth;
 using AutoServe.Services.Parts;
+using AutoServe.Services.RepairOrders;
 using AutoServe.Tests.Testing;
 using Microsoft.EntityFrameworkCore;
 using BranchEntity = AutoServe.Entities.Branch.Branch;
@@ -117,6 +118,51 @@ public sealed class PartsIssueServiceTests
         Assert.Equal(PartsIssueStockLevel.OutOfStock, row.StockLevel);
         Assert.False(row.CanIssue);
         Assert.True(row.NeedsPurchase);
+    }
+
+    [Fact]
+    public async Task Issue_LastPartLine_ReturnsAwaitingPartsOrderToInProgress()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        await using var db = database.CreateContext();
+
+        var (seed, _, line, technician, service) = await CreateIssueableLineAsync(
+            database, db, quantity: 2, stockOnHand: 10);
+
+        seed.RepairOrder.Status = (int)RepairOrderStatus.AwaitingParts;
+        await db.SaveChangesAsync();
+
+        await service.IssueAsync(new IssuePartRequest(line.Id, 2, technician.Id, 10));
+
+        await db.Entry(seed.RepairOrder).ReloadAsync();
+        Assert.Equal((int)RepairOrderStatus.InProgress, seed.RepairOrder.Status);
+
+        var history = await db.RepairOrderStatusHistory
+            .AsNoTracking()
+            .OrderByDescending(entry => entry.Id)
+            .FirstAsync();
+        Assert.Equal((int)RepairOrderStatus.AwaitingParts, history.FromStatus);
+        Assert.Equal((int)RepairOrderStatus.InProgress, history.ToStatus);
+        Assert.Contains("All approved parts issued", history.Remarks);
+    }
+
+    [Fact]
+    public async Task PartialIssue_KeepsAwaitingPartsOrderWaiting()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        await using var db = database.CreateContext();
+
+        var (seed, _, line, technician, service) = await CreateIssueableLineAsync(
+            database, db, quantity: 2, stockOnHand: 10);
+
+        seed.RepairOrder.Status = (int)RepairOrderStatus.AwaitingParts;
+        await db.SaveChangesAsync();
+
+        await service.IssueAsync(new IssuePartRequest(line.Id, 1, technician.Id, 10));
+
+        await db.Entry(seed.RepairOrder).ReloadAsync();
+        Assert.Equal((int)RepairOrderStatus.AwaitingParts, seed.RepairOrder.Status);
+        Assert.Empty(await db.RepairOrderStatusHistory.AsNoTracking().ToListAsync());
     }
 
     [Fact]
@@ -275,7 +321,11 @@ public sealed class PartsIssueServiceTests
         var technician = await AddTechnicianAsync(db, otherSeed.Branch.Id);
 
         var stockService = new StockService(database.CreateFactory(), currentUser);
-        var service = new PartsIssueService(database.CreateFactory(), currentUser, stockService);
+        var service = new PartsIssueService(
+            database.CreateFactory(),
+            currentUser,
+            stockService,
+            new StatusWorkflowService(database.CreateFactory(), currentUser));
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             service.IssueAsync(new IssuePartRequest(line.Id, 1, technician.Id, 10)));
@@ -299,7 +349,8 @@ public sealed class PartsIssueServiceTests
         return new PartsIssueService(
             database.CreateFactory(),
             currentUser,
-            new StockService(database.CreateFactory(), currentUser));
+            new StockService(database.CreateFactory(), currentUser),
+            new StatusWorkflowService(database.CreateFactory(), currentUser));
     }
 
     private static async Task<(SeedData Seed, PartEntity Part, RepairOrderPart Line, Technician Technician, PartsIssueService Service)>

@@ -1,0 +1,354 @@
+﻿@page "/purchase-orders"
+@attribute [Authorize(Policy = Permissions.PartsPurchaseOrdersView)]
+@using AutoServe.Entities.Part
+@using AutoServe.Services.Parts
+@inject IPurchaseOrderService PurchaseOrderService
+
+<div class="po-page">
+    <header class="po-header">
+        <div>
+            <h1 class="po-title">Purchase orders</h1>
+            <p class="po-subtitle">
+                <span class="po-branch-chip">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 9.5 12 4l9 5.5-9 5.5z" />
+                        <path d="M3 9.5V17l9 5 9-5V9.5" />
+                    </svg>
+                    @BranchLabel
+                </span>
+                Purchase requests from Inventory Staff, approved by the Owner or Admin, then ordered and received.
+            </p>
+        </div>
+
+        @if (context?.CanCreate == true)
+        {
+            <a class="po-btn po-btn-primary" href="/purchase-orders/new">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                     fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                     stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" />
+                </svg>
+                New purchase request
+            </a>
+        }
+    </header>
+
+    <div class="po-stats">
+        <section class="po-stat">
+            <span class="po-stat-label">Purchase orders</span>
+            <strong class="po-stat-value">@(stats?.Total ?? 0)</strong>
+        </section>
+        <section class="po-stat">
+            <span class="po-stat-label">Waiting approval</span>
+            <strong class="po-stat-value">@(stats?.PendingApproval ?? 0)</strong>
+        </section>
+        <section class="po-stat">
+            <span class="po-stat-label">Open orders</span>
+            <strong class="po-stat-value">@(stats?.Open ?? 0)</strong>
+        </section>
+        <section class="po-stat">
+            <span class="po-stat-label">Received</span>
+            <strong class="po-stat-value">@(stats?.Received ?? 0)</strong>
+        </section>
+    </div>
+
+    <section class="po-card">
+        <div class="po-tabs" role="tablist" aria-label="Filter purchase orders by status">
+            @foreach (var tab in StatusTabs)
+            {
+                var active = statusFilter == tab.Status;
+                <button type="button" class="po-tab @(active ? "is-active" : string.Empty)"
+                        role="tab" aria-selected="@active"
+                        @onclick="() => SelectStatusAsync(tab.Status)">
+                    @tab.Label
+                </button>
+            }
+        </div>
+
+        <div class="po-filters">
+            <div class="po-filter po-filter-search">
+                <label class="po-label" for="poSearch">Search</label>
+                <div class="po-search">
+                    <svg class="po-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5" />
+                        <path d="M15.8 15.8 21 21" />
+                    </svg>
+                    <input id="poSearch" class="po-input po-search-input" type="search"
+                           placeholder="PO number, supplier or notes"
+                           @bind="search" @bind:event="oninput" @bind:after="ResetAndLoadAsync" />
+                </div>
+            </div>
+
+            @if (context?.CanSelectBranch == true)
+            {
+                <div class="po-filter">
+                    <label class="po-label" for="poBranch">Branch</label>
+                    <select id="poBranch" class="po-input po-select"
+                            @bind="branchFilter" @bind:after="ResetAndLoadAsync">
+                        <option value="">All branches</option>
+                        @foreach (var branch in context.Branches)
+                        {
+                            <option value="@branch.Id">@branch.Name (@branch.BranchCode)</option>
+                        }
+                    </select>
+                </div>
+            }
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="po-error" role="alert">@errorMessage</div>
+        }
+
+        <div class="po-table-scroll">
+            <table class="po-table">
+                <thead>
+                    <tr>
+                        <th>PO number</th>
+                        <th>Supplier</th>
+                        @if (context?.CanSelectBranch == true)
+                        {
+                            <th>Branch</th>
+                        }
+                        <th>Repair order</th>
+                        <th class="po-num-col">Items</th>
+                        <th class="po-num-col">Total</th>
+                        <th>Status</th>
+                        <th>Expected</th>
+                        <th>Created</th>
+                        <th class="po-actions-col"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (isLoading)
+                    {
+                        <tr>
+                            <td colspan="@ColumnCount" class="po-empty" role="status">
+                                <span class="po-loading">
+                                    <span class="po-spinner" aria-hidden="true"></span>
+                                    <span>Loading purchase orders...</span>
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                    else if (result is null || result.Items.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="@ColumnCount" class="po-empty">
+                                @(string.IsNullOrWhiteSpace(search) && statusFilter is null && string.IsNullOrWhiteSpace(branchFilter)
+                                    ? "No purchase orders yet. Create the first purchase request."
+                                    : "No purchase orders match your filters.")
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var row in result.Items)
+                        {
+                            <tr>
+                                <td class="po-number">
+                                    <a class="po-link" href="@($"/purchase-orders/{row.Id}")">@row.PoNumber</a>
+                                </td>
+                                <td>@row.SupplierName</td>
+                                @if (context?.CanSelectBranch == true)
+                                {
+                                    <td class="po-branch">
+                                        <strong>@row.BranchCode</strong>
+                                        <span>@row.BranchName</span>
+                                    </td>
+                                }
+                                <td>
+                                    @if (!string.IsNullOrWhiteSpace(row.RepairOrderNumber))
+                                    {
+                                        <span class="po-ro">@row.RepairOrderNumber</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="po-muted">—</span>
+                                    }
+                                </td>
+                                <td class="po-num">@row.ItemCount</td>
+                                <td class="po-num">@Peso(row.TotalCost)</td>
+                                <td>
+                                    <span class="po-status po-status-@row.Status">@row.StatusText</span>
+                                </td>
+                                <td>@(row.ExpectedDate is DateTime expected ? expected.ToString("MMM d, yyyy") : "—")</td>
+                                <td>@LocalDate(row.CreatedAt)</td>
+                                <td class="po-row-actions">
+                                    <a class="po-btn po-btn-secondary po-btn-sm"
+                                       href="@($"/purchase-orders/{row.Id}")">Open</a>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="po-footer">
+            <span class="po-showing">
+                Showing @StartItem to @EndItem of @(result?.TotalCount ?? 0) purchase orders
+            </span>
+
+            <div class="po-pager">
+                <button type="button" class="po-btn po-btn-secondary po-btn-sm"
+                        disabled="@(result is null || page <= 1 || isLoading)"
+                        @onclick="() => ChangePageAsync(-1)">
+                    Previous
+                </button>
+                <button type="button" class="po-btn po-btn-secondary po-btn-sm"
+                        disabled="@(result is null || page >= TotalPages || isLoading)"
+                        @onclick="() => ChangePageAsync(1)">
+                    Next
+                </button>
+            </div>
+        </div>
+    </section>
+</div>
+
+@code {
+    private const int PageSize = 10;
+
+    private static readonly (int? Status, string Label)[] StatusTabs =
+    {
+        (null, "All"),
+        ((int)PurchaseOrderStatus.PendingApproval, "Waiting approval"),
+        ((int)PurchaseOrderStatus.Approved, "Approved"),
+        ((int)PurchaseOrderStatus.Ordered, "Ordered"),
+        ((int)PurchaseOrderStatus.PartiallyReceived, "Partial"),
+        ((int)PurchaseOrderStatus.Received, "Received"),
+        ((int)PurchaseOrderStatus.Rejected, "Rejected")
+    };
+
+    private PurchaseOrderContext? context;
+    private PurchaseOrderStats? stats;
+    private PurchaseOrderListPage? result;
+    private string search = string.Empty;
+    private string branchFilter = string.Empty;
+    private int? statusFilter;
+    private int page = 1;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    private string BranchLabel
+    {
+        get
+        {
+            if (context is null)
+            {
+                return "this branch";
+            }
+
+            if (context.CanSelectBranch && int.TryParse(branchFilter, out var branchId))
+            {
+                var branch = context.Branches.FirstOrDefault(candidate => candidate.Id == branchId);
+                if (branch is not null)
+                {
+                    return $"{branch.Name} ({branch.BranchCode})";
+                }
+            }
+
+            return $"{context.BranchName} ({context.BranchCode})";
+        }
+    }
+
+    private int ColumnCount => context?.CanSelectBranch == true ? 10 : 9;
+
+    private int StartItem => result is null || result.TotalCount == 0
+        ? 0
+        : ((page - 1) * PageSize) + 1;
+
+    private int EndItem => result is null
+        ? 0
+        : Math.Min(page * PageSize, result.TotalCount);
+
+    private int TotalPages => result is null || result.TotalCount == 0
+        ? 1
+        : (int)Math.Ceiling(result.TotalCount / (double)PageSize);
+
+    private int? SelectedBranchId =>
+        int.TryParse(branchFilter, out var value) ? value : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            context = await PurchaseOrderService.GetContextAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = exception.Message;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task SelectStatusAsync(int? status)
+    {
+        statusFilter = status;
+        page = 1;
+        await LoadAsync();
+    }
+
+    private async Task ResetAndLoadAsync()
+    {
+        page = 1;
+        await LoadAsync();
+    }
+
+    private async Task ChangePageAsync(int delta)
+    {
+        var target = page + delta;
+
+        if (target < 1 || target > TotalPages)
+        {
+            return;
+        }
+
+        page = target;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            if (context is not null)
+            {
+                stats = await PurchaseOrderService.GetStatsAsync(SelectedBranchId);
+            }
+
+            result = await PurchaseOrderService.GetPageAsync(new PurchaseOrderListFilter(
+                SelectedBranchId,
+                statusFilter,
+                search,
+                page,
+                PageSize));
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "Purchase orders could not be loaded. Please try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static string Peso(decimal value) => $"\u20B1{value:N2}";
+
+    private static string LocalDate(DateTime value)
+    {
+        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
+        return local.ToString("MMM d, yyyy");
+    }
+}

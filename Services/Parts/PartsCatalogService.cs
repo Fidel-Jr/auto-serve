@@ -392,6 +392,13 @@ public sealed class PartsCatalogService : IPartsCatalogService
 
         _currentUser.EnsurePermission(Permissions.PartsCreate);
 
+        if (stocks.Any(stock => stock.QuantityOnHand > 0) &&
+            !_currentUser.HasPermission(Permissions.PartsReceiveStock))
+        {
+            throw new UnauthorizedAccessException(
+                "You do not have permission to post initial stock for a new part.");
+        }
+
         if (branchId <= 0)
         {
             throw new InvalidOperationException("The current user has no branch assigned.");

@@ -15,6 +15,7 @@ public static class DefaultRolePermissions
                 Permissions.PartCategoriesView, Permissions.PartCategoriesCreate, Permissions.PartCategoriesEdit,
                 Permissions.SuppliersView, Permissions.SuppliersCreate, Permissions.SuppliersEdit,
                 Permissions.PartsView, Permissions.PartsCreate, Permissions.PartsEdit,
+                Permissions.PartsPurchaseOrdersView,
                 Permissions.RepairOrdersView, Permissions.RepairOrdersViewCosts,
                 Permissions.EstimatesView, Permissions.EstimatesViewCosts,
                 Permissions.BillingView,
@@ -38,15 +39,14 @@ public static class DefaultRolePermissions
                 Permissions.PartsView, Permissions.PartsCreate, Permissions.PartsEdit,
                 Permissions.PartsIssue, Permissions.PartsReceiveStock, Permissions.PartsAdjustStock,
                 Permissions.PartsRequestStockAdjustment, Permissions.PartsRequestPurchaseOrder,
+                Permissions.PartsPurchaseOrdersView, Permissions.PartsMarkPurchaseOrderOrdered,
                 Permissions.RepairOrdersView, Permissions.RepairOrdersCreate, Permissions.RepairOrdersAssign,
                 Permissions.RepairOrdersComplete, Permissions.RepairOrdersRecordWork, Permissions.RepairOrdersViewCosts,
                 Permissions.EstimatesView, Permissions.EstimatesDraft, Permissions.EstimatesPrice,
                 Permissions.EstimatesSend, Permissions.EstimatesApprove, Permissions.EstimatesViewCosts,
                 Permissions.BillingView, Permissions.BillingInvoice, Permissions.BillingPayment,
                 Permissions.BillingDiscount, Permissions.BillingRequestVoid, Permissions.BillingRequestRefund,
-                Permissions.ApprovalsView, Permissions.ApprovalsApproveVoid, Permissions.ApprovalsApproveRefund,
-                Permissions.ApprovalsApproveDiscount, Permissions.ApprovalsApproveStockAdjustment,
-                Permissions.ApprovalsApprovePurchaseOrder,
+                Permissions.ApprovalsApproveDiscount,
                 Permissions.BranchesView,
                 Permissions.UsersView, Permissions.UsersCreate, Permissions.UsersEdit,
                 Permissions.UsersDeactivate, Permissions.UsersResetPassword
@@ -59,7 +59,7 @@ public static class DefaultRolePermissions
                 Permissions.CustomersView, Permissions.CustomersCreate, Permissions.CustomersEdit,
                 Permissions.VehiclesView, Permissions.VehiclesCreate, Permissions.VehiclesEdit,
                 Permissions.RepairOrdersView, Permissions.RepairOrdersCreate, Permissions.RepairOrdersAssign,
-                Permissions.RepairOrdersRecordWork, Permissions.RepairOrdersViewCosts,
+                Permissions.RepairOrdersComplete, Permissions.RepairOrdersRecordWork, Permissions.RepairOrdersViewCosts,
                 Permissions.EstimatesView, Permissions.EstimatesDraft, Permissions.EstimatesPrice,
                 Permissions.EstimatesSend, Permissions.EstimatesApprove, Permissions.EstimatesViewCosts
             },
@@ -70,7 +70,8 @@ public static class DefaultRolePermissions
                 Permissions.SuppliersView, Permissions.SuppliersCreate, Permissions.SuppliersEdit,
                 Permissions.PartsView, Permissions.PartsIssue, Permissions.PartsReceiveStock,
                 Permissions.PartsAdjustStock, Permissions.PartsRequestStockAdjustment,
-                Permissions.PartsRequestPurchaseOrder
+                Permissions.PartsRequestPurchaseOrder, Permissions.PartsPurchaseOrdersView,
+                Permissions.PartsMarkPurchaseOrderOrdered
             },
 
             [RoleNames.Cashier] = new[]

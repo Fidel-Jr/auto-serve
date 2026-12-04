@@ -73,6 +73,14 @@
             <div class="rod-alert rod-alert-success" role="status">@successMessage</div>
         }
 
+        @if (PartsArrived)
+        {
+            <div class="rod-arrived-banner" role="status">
+                <strong>Parts arrived</strong>
+                <span>All approved parts are issued and work has resumed on this repair order.</span>
+            </div>
+        }
+
         <section class="rod-next">
             <div>
                 <span class="rod-next-eyebrow">Next step</span>
@@ -80,6 +88,28 @@
                 <p class="rod-next-copy">@NextStep.Description</p>
             </div>
             <div class="rod-next-actions">
+                @if (CanStartWork)
+                {
+                    <AuthorizeView Policy="@Permissions.RepairOrdersRecordWork">
+                        <Authorized>
+                            <button type="button" class="rod-btn rod-btn-primary"
+                                    disabled="@isSaving" @onclick="StartWorkAsync">
+                                @(isSaving ? "Starting..." : "Start work")
+                            </button>
+                        </Authorized>
+                    </AuthorizeView>
+                }
+                @if (CanMarkAwaitingParts)
+                {
+                    <AuthorizeView Policy="@Permissions.RepairOrdersRecordWork">
+                        <Authorized>
+                            <button type="button" class="rod-btn rod-btn-secondary"
+                                    disabled="@isSaving" @onclick="OpenAwaitingPartsDialog">
+                                Mark awaiting parts
+                            </button>
+                        </Authorized>
+                    </AuthorizeView>
+                }
                 @if (NextStep.ShowRevision)
                 {
                     <AuthorizeView Policy="@Permissions.EstimatesDraft">
@@ -145,6 +175,61 @@
             </section>
         }
 
+        @if (showAwaitingParts)
+        {
+            <section class="rod-card rod-form-card rod-dialog" role="dialog" aria-modal="true"
+                     aria-labelledby="awaitingPartsTitle">
+                <div class="rod-card-header">
+                    <h2 class="rod-card-title" id="awaitingPartsTitle">Mark awaiting parts</h2>
+                </div>
+                <p class="rod-help">
+                    Choose every approved part line that is still missing. The repair order returns to In Progress
+                    automatically once every approved part line is issued.
+                </p>
+
+                @if (MissingPartLines.Count == 0)
+                {
+                    <p class="rod-empty-note">There are no approved part lines still waiting to be issued.</p>
+                }
+                else
+                {
+                    <div class="rod-check-list">
+                        @foreach (var line in MissingPartLines)
+                        {
+                            <label class="rod-check-row">
+                                <input type="checkbox"
+                                       checked="@selectedMissingLineIds.Contains(line.Id)"
+                                       @onchange="@(change => ToggleMissingLine(line.Id, change.Value is true))" />
+                                <span>
+                                    <strong>@line.Description</strong>
+                                    <span class="rod-check-meta">
+                                        @(line.Quantity - line.QuantityIssued) of @line.Quantity still to issue
+                                    </span>
+                                </span>
+                            </label>
+                        }
+                    </div>
+                }
+
+                @if (!string.IsNullOrWhiteSpace(awaitingPartsError))
+                {
+                    <div class="rod-alert rod-alert-error" role="alert">@awaitingPartsError</div>
+                }
+
+                <div class="rod-form-actions">
+                    <button type="button" class="rod-btn rod-btn-primary"
+                            disabled="@(isSaving || selectedMissingLineIds.Count == 0)"
+                            @onclick="ConfirmAwaitingPartsAsync">
+                        @(isSaving ? "Saving..." : "Mark awaiting parts")
+                    </button>
+                    <button type="button" class="rod-btn rod-btn-secondary"
+                            disabled="@isSaving" @onclick="CloseAwaitingPartsDialog">
+                        Cancel
+                    </button>
+                </div>
+            </section>
+        }
+
         <div class="rod-layout">
             <div class="rod-main">
                 <section class="rod-card">
@@ -183,6 +268,37 @@
 
                     <p class="rod-note">The customer, vehicle and RO number cannot be changed. If one is wrong, cancel this repair order and check in again.</p>
                 </section>
+
+                @if (IsCompleted)
+                {
+                    <section class="rod-card">
+                        <div class="rod-card-header">
+                            <h2 class="rod-card-title">Completion</h2>
+                            <span class="rod-badge rod-badge-done">Completed</span>
+                        </div>
+
+                        <div class="rod-two-col">
+                            <div>
+                                <span class="rod-eyebrow">Completed by</span>
+                                <p class="rod-value">@(repairOrder.CompletedByUser?.FullName ?? "—")</p>
+                            </div>
+                            <div>
+                                <span class="rod-eyebrow">Completed on</span>
+                                <p class="rod-value">
+                                    @(repairOrder.CompletedAt is { } completedAt
+                                        ? FormatDateTime(completedAt)
+                                        : "—")
+                                </p>
+                            </div>
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(repairOrder.CompletionNote))
+                        {
+                            <span class="rod-eyebrow rod-eyebrow-spaced">Completion note</span>
+                            <p class="rod-value">@repairOrder.CompletionNote</p>
+                        }
+                    </section>
+                }
 
                 <section class="rod-card">
                     <div class="rod-card-header">
@@ -348,6 +464,11 @@
                                     <th>Part</th>
                                     <th class="rod-num">Needed</th>
                                     <th class="rod-num">Issued</th>
+                                    @if (IsCompleted)
+                                    {
+                                        <th class="rod-num">Used</th>
+                                        <th class="rod-num">Returned</th>
+                                    }
                                     <th>Issue status</th>
                                 </tr>
                             </thead>
@@ -361,10 +482,19 @@
                                         </td>
                                         <td class="rod-num">@line.Quantity</td>
                                         <td class="rod-num">@line.QuantityIssued</td>
+                                        @if (IsCompleted)
+                                        {
+                                            <td class="rod-num">@line.QuantityUsed</td>
+                                            <td class="rod-num">@Math.Max(0, line.QuantityIssued - line.QuantityUsed)</td>
+                                        }
                                         <td>
                                             <span class="rod-badge @PartIssueBadgeClass(line)">
                                                 @PartIssueStatus(line)
                                             </span>
+                                            @if (line.PartsArrivedAt is not null)
+                                            {
+                                                <span class="rod-badge rod-arrived-badge">Parts arrived</span>
+                                            }
                                         </td>
                                     </tr>
                                 }
@@ -468,6 +598,9 @@
     private bool isEditing;
     private bool isCancelling;
     private bool showRevision;
+    private bool showAwaitingParts;
+    private readonly HashSet<int> selectedMissingLineIds = new();
+    private string? awaitingPartsError;
     private bool canViewCosts;
     private string revisionReason = string.Empty;
     private string? errorMessage;
@@ -489,12 +622,37 @@
     private bool IsCompany => estimateContext?.Approval.IsCompany == true;
     private bool IsOpen => jobCard is not null
         && ((RepairOrderStatus)jobCard.RepairOrder.Status).IsOpen();
+    private bool IsCompleted => jobCard is not null
+        && (RepairOrderStatus)jobCard.RepairOrder.Status == RepairOrderStatus.Completed;
     private int NextVersion => (estimateContext?.Estimate?.VersionNo ?? 1) + 1;
 
     private bool CanCreateRevision =>
         jobCard is not null &&
         (RepairOrderStatus)jobCard.RepairOrder.Status == RepairOrderStatus.EstimateSent &&
         estimateContext?.Estimate is { Status: (int)EstimateStatus.Sent };
+
+    private bool CanStartWork =>
+        jobCard is not null &&
+        (RepairOrderStatus)jobCard.RepairOrder.Status == RepairOrderStatus.Approved;
+
+    private bool CanMarkAwaitingParts =>
+        jobCard is not null &&
+        (RepairOrderStatus)jobCard.RepairOrder.Status is
+            RepairOrderStatus.Approved or RepairOrderStatus.InProgress;
+
+    private IReadOnlyList<RepairOrderPart> MissingPartLines =>
+        (encodingContext?.PartLines ?? Array.Empty<RepairOrderPart>())
+            .Where(line =>
+                line.Status == (int)RepairOrderLineStatus.Approved &&
+                line.QuantityIssued < line.Quantity)
+            .ToList();
+
+    private bool PartsArrived =>
+        jobCard is not null &&
+        (RepairOrderStatus)jobCard.RepairOrder.Status == RepairOrderStatus.InProgress &&
+        StatusHistory.Count >= 2 &&
+        StatusHistory[0].Status == (int)RepairOrderStatus.InProgress &&
+        StatusHistory[1].Status == (int)RepairOrderStatus.AwaitingParts;
 
     private string EncodedByText => EncodedEntry is null
         ? "—"
@@ -551,6 +709,9 @@
             isEditing = false;
             isCancelling = false;
             showRevision = false;
+            showAwaitingParts = false;
+            awaitingPartsError = null;
+            selectedMissingLineIds.Clear();
         }
 
         try
@@ -688,6 +849,91 @@
         }
     }
 
+    private async Task StartWorkAsync()
+    {
+        if (jobCard is null)
+        {
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = null;
+        successMessage = null;
+        try
+        {
+            await RepairOrderService.StartWorkAsync(Id);
+            successMessage = "Work started. The repair order is now in progress.";
+            await LoadAsync(resetMessages: false);
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void OpenAwaitingPartsDialog()
+    {
+        selectedMissingLineIds.Clear();
+        awaitingPartsError = null;
+        showAwaitingParts = true;
+    }
+
+    private void CloseAwaitingPartsDialog()
+    {
+        showAwaitingParts = false;
+        awaitingPartsError = null;
+        selectedMissingLineIds.Clear();
+    }
+
+    private void ToggleMissingLine(int lineId, bool isChecked)
+    {
+        if (isChecked)
+        {
+            selectedMissingLineIds.Add(lineId);
+        }
+        else
+        {
+            selectedMissingLineIds.Remove(lineId);
+        }
+
+        awaitingPartsError = null;
+    }
+
+    private async Task ConfirmAwaitingPartsAsync()
+    {
+        if (selectedMissingLineIds.Count == 0)
+        {
+            awaitingPartsError = "Choose at least one missing part line.";
+            return;
+        }
+
+        isSaving = true;
+        awaitingPartsError = null;
+        errorMessage = null;
+        successMessage = null;
+        try
+        {
+            await RepairOrderService.MarkAwaitingPartsAsync(
+                new MarkAwaitingPartsRequest(Id, selectedMissingLineIds.ToList()));
+            showAwaitingParts = false;
+            selectedMissingLineIds.Clear();
+            successMessage = "Repair order marked as awaiting parts.";
+            await LoadAsync(resetMessages: false);
+        }
+        catch (Exception exception)
+        {
+            awaitingPartsError = exception.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
     private async Task DownloadPdfAsync()
     {
         if (jobCard is null || isDownloading)
@@ -769,24 +1015,24 @@
                 false),
             RepairOrderStatus.Approved => new NextStepInfo(
                 "Work approved",
-                "The customer approved the estimate. Start the repair work and update the status as work progresses.",
+                "The customer approved the estimate. Start the work, or mark the repair order as awaiting parts if something is still missing.",
                 null,
                 null,
                 null,
                 false),
             RepairOrderStatus.AwaitingParts => new NextStepInfo(
                 "Waiting for parts",
-                "Work is paused until the required parts arrive.",
+                "Work is paused until the missing parts are issued. The repair order returns to In Progress automatically once every approved part line is issued.",
                 null,
                 null,
                 null,
                 false),
             RepairOrderStatus.InProgress => new NextStepInfo(
                 "Work in progress",
-                "The technician is working on the vehicle. Mark the repair order complete when the work is done.",
-                null,
-                null,
-                null,
+                "The technician is working on the vehicle. Mark awaiting parts if a part line is still missing, or complete the repair order when the work is done.",
+                "Complete repair order",
+                $"/repair-orders/{Id}/complete",
+                Permissions.RepairOrdersComplete,
                 false),
             RepairOrderStatus.Declined => new NextStepInfo(
                 "Estimate declined",

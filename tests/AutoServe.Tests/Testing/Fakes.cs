@@ -125,6 +125,26 @@ internal sealed class FakeRepairOrderService : IRepairOrderService
         CancelRepairOrderRequest request,
         CancellationToken cancellationToken = default) =>
         throw new NotImplementedException();
+
+    public Task StartWorkAsync(
+        int repairOrderId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException();
+
+    public Task MarkAwaitingPartsAsync(
+        MarkAwaitingPartsRequest request,
+        CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException();
+
+    public Task<RepairOrderCompletionContext> GetCompletionContextAsync(
+        int repairOrderId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException();
+
+    public Task CompleteAsync(
+        CompleteRepairOrderRequest request,
+        CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException();
 }
 
 internal sealed class FakeStatusWorkflowService : IStatusWorkflowService

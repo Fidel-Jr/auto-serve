@@ -1,0 +1,457 @@
+﻿@page "/purchase-orders/{Id:int}"
+@attribute [Authorize(Policy = Permissions.PartsPurchaseOrdersView)]
+@using System
+@using AutoServe.Entities.Part
+@using AutoServe.Services.Parts
+@inject IPurchaseOrderService PurchaseOrderService
+
+<div class="pod-page">
+    <nav class="pod-breadcrumb" aria-label="Breadcrumb">
+        <a href="/purchase-orders">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15"
+                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 12H5M11 18l-6-6 6-6" />
+            </svg>
+            Back to purchase orders
+        </a>
+    </nav>
+
+    @if (isLoading)
+    {
+        <section class="pod-card pod-state" role="status">
+            <span class="pod-spinner" aria-hidden="true"></span>
+            <span>Loading purchase order...</span>
+        </section>
+    }
+    else if (order is null)
+    {
+        <section class="pod-card pod-state">
+            <h1 class="pod-state-title">Purchase order not found</h1>
+            <p>@(errorMessage ?? "This purchase order may have been removed or belongs to another branch.")</p>
+            <a class="pod-btn pod-btn-secondary" href="/purchase-orders">Back to purchase orders</a>
+        </section>
+    }
+    else
+    {
+        <header class="pod-header">
+            <div>
+                <div class="pod-title-row">
+                    <h1 class="pod-title">@order.PoNumber</h1>
+                    <span class="pod-status pod-status-@order.Status">@order.StatusText</span>
+                    <span class="pod-branch">@order.BranchName (@order.BranchCode)</span>
+                </div>
+                <p class="pod-meta">
+                    Requested by @order.CreatedByName on @LocalDateTime(order.CreatedAt)
+                    @if (!string.IsNullOrWhiteSpace(order.RepairOrderNumber))
+                    {
+                        <span> · Linked to </span>
+                        @if (order.RepairOrderId is int repairOrderId)
+                        {
+                            <a class="pod-ro-link" href="@($"/repair-orders/{repairOrderId}")">
+                                @order.RepairOrderNumber
+                            </a>
+                        }
+                        else
+                        {
+                            <span>@order.RepairOrderNumber</span>
+                        }
+                    }
+                </p>
+            </div>
+        </header>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="pod-alert pod-alert-error" role="alert">@errorMessage</div>
+        }
+        @if (!string.IsNullOrWhiteSpace(successMessage))
+        {
+            <div class="pod-alert pod-alert-success" role="status">@successMessage</div>
+        }
+
+        @if (order.Status == (int)PurchaseOrderStatus.Rejected &&
+            !string.IsNullOrWhiteSpace(order.DecisionRemarks))
+        {
+            <div class="pod-alert pod-alert-rejected" role="status">
+                <strong>Rejected:</strong> @order.DecisionRemarks
+            </div>
+        }
+
+        <div class="pod-layout">
+            <div class="pod-main">
+                <section class="pod-card">
+                    <div class="pod-card-header">
+                        <h2 class="pod-card-title">Items</h2>
+                        <span class="pod-items-count">@order.Items.Count item(s)</span>
+                    </div>
+
+                    <div class="pod-table-scroll">
+                        <table class="pod-table">
+                            <thead>
+                                <tr>
+                                    <th>Part</th>
+                                    <th>Description</th>
+                                    <th class="pod-num">Ordered</th>
+                                    <th class="pod-num">Received</th>
+                                    <th class="pod-num">Remaining</th>
+                                    <th class="pod-num">Unit cost</th>
+                                    <th class="pod-num">Line total</th>
+                                    <th>Repair order</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in order.Items)
+                                {
+                                    <tr>
+                                        <td class="pod-part-no">@item.PartNo</td>
+                                        <td>
+                                            <span class="pod-item-name">@item.Description</span>
+                                            @if (item.PartsArrived)
+                                            {
+                                                <span class="pod-arrived">Parts arrived</span>
+                                            }
+                                        </td>
+                                        <td class="pod-num">@item.QuantityOrdered</td>
+                                        <td class="pod-num">@item.QuantityReceived</td>
+                                        <td class="pod-num">@item.QuantityRemaining</td>
+                                        <td class="pod-num">@Peso(item.UnitCost)</td>
+                                        <td class="pod-num">@Peso(item.LineTotal)</td>
+                                        <td>
+                                            @if (!string.IsNullOrWhiteSpace(item.RepairOrderNumber))
+                                            {
+                                                <a class="pod-ro-link"
+                                                   href="@($"/repair-orders/{item.RepairOrderId}")">
+                                                    @item.RepairOrderNumber
+                                                </a>
+                                            }
+                                            else
+                                            {
+                                                <span class="pod-muted">—</span>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="pod-total-row">
+                        <span>Total cost</span>
+                        <strong>@Peso(order.TotalCost)</strong>
+                    </div>
+                </section>
+
+                @if (order.CanApprove)
+                {
+                    <section class="pod-card">
+                        <h2 class="pod-card-title">Decision</h2>
+                        <p class="pod-help">
+                            Approve this request so Inventory Staff can place the order, or reject it with a reason.
+                        </p>
+
+                        @if (showReject)
+                        {
+                            <div class="pod-field">
+                                <label class="pod-label" for="rejectReason">Reason for rejection</label>
+                                <textarea id="rejectReason" class="pod-input pod-textarea" rows="3"
+                                          maxlength="255" placeholder="Explain why this request is rejected."
+                                          @bind="rejectReason"></textarea>
+                            </div>
+                            <div class="pod-actions">
+                                <button type="button" class="pod-btn pod-btn-secondary"
+                                        disabled="@isSaving" @onclick="() => showReject = false">
+                                    Cancel
+                                </button>
+                                <button type="button" class="pod-btn pod-btn-danger"
+                                        disabled="@(isSaving || string.IsNullOrWhiteSpace(rejectReason))"
+                                        @onclick="RejectAsync">
+                                    @(isSaving ? "Saving..." : "Reject request")
+                                </button>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="pod-field">
+                                <label class="pod-label" for="approveRemarks">Remarks (optional)</label>
+                                <textarea id="approveRemarks" class="pod-input pod-textarea" rows="3"
+                                          maxlength="255" placeholder="Optional remarks for the decision."
+                                          @bind="approveRemarks"></textarea>
+                            </div>
+                            <div class="pod-actions">
+                                <button type="button" class="pod-btn pod-btn-secondary"
+                                        disabled="@isSaving" @onclick="() => showReject = true">
+                                    Reject
+                                </button>
+                                <button type="button" class="pod-btn pod-btn-primary"
+                                        disabled="@isSaving" @onclick="ApproveAsync">
+                                    @(isSaving ? "Saving..." : "Approve request")
+                                </button>
+                            </div>
+                        }
+                    </section>
+                }
+
+                @if (order.CanOrder)
+                {
+                    <section class="pod-card">
+                        <h2 class="pod-card-title">Place the order</h2>
+                        <p class="pod-help">
+                            Mark this purchase order as ordered once it has been sent to the supplier.
+                        </p>
+                        <div class="pod-actions">
+                            <button type="button" class="pod-btn pod-btn-primary"
+                                    disabled="@isSaving" @onclick="MarkOrderedAsync">
+                                @(isSaving ? "Saving..." : "Mark as ordered")
+                            </button>
+                        </div>
+                    </section>
+                }
+
+                @if (order.CanReceive)
+                {
+                    <section class="pod-card">
+                        <h2 class="pod-card-title">Receive stock</h2>
+                        <p class="pod-help">
+                            Enter the quantity received for each line. You can receive part of the order now
+                            and the rest later. Each received quantity creates a stock-in movement.
+                        </p>
+
+                        @if (receiveLines.Count == 0)
+                        {
+                            <p class="pod-empty-note">All items on this order have been received.</p>
+                        }
+                        else
+                        {
+                            <div class="pod-receive-list">
+                                @foreach (var line in receiveLines)
+                                {
+                                    <div class="pod-receive-row">
+                                        <div>
+                                            <strong>@line.Description</strong>
+                                            <span>Remaining: @line.Remaining</span>
+                                        </div>
+                                        <input class="pod-input pod-receive-input" type="number"
+                                               min="0" max="@line.Remaining" @bind="line.Quantity" />
+                                    </div>
+                                }
+                            </div>
+                            <div class="pod-actions">
+                                <button type="button" class="pod-btn pod-btn-primary"
+                                        disabled="@(isSaving || !CanReceive)" @onclick="ReceiveAsync">
+                                    @(isSaving ? "Receiving..." : "Receive stock")
+                                </button>
+                            </div>
+                        }
+                    </section>
+                }
+            </div>
+
+            <aside class="pod-side">
+                <section class="pod-card">
+                    <h2 class="pod-card-title">Summary</h2>
+                    <dl class="pod-grid">
+                        <div>
+                            <dt>Supplier</dt>
+                            <dd>@order.SupplierName</dd>
+                        </div>
+                        <div>
+                            <dt>Contact</dt>
+                            <dd>@(string.IsNullOrWhiteSpace(order.SupplierContact) ? "—" : order.SupplierContact)</dd>
+                        </div>
+                        <div>
+                            <dt>Status</dt>
+                            <dd>@order.StatusText</dd>
+                        </div>
+                        <div>
+                            <dt>Expected</dt>
+                            <dd>@(order.ExpectedDate is DateTime expected ? expected.ToString("MMM d, yyyy") : "—")</dd>
+                        </div>
+                        <div>
+                            <dt>Ordered</dt>
+                            <dd>@(order.OrderDate is DateTime ordered ? LocalDateTime(ordered) : "—")</dd>
+                        </div>
+                        <div>
+                            <dt>Received</dt>
+                            <dd>@(order.ReceivedDate is DateTime received ? LocalDateTime(received) : "—")</dd>
+                        </div>
+                        <div>
+                            <dt>Approved by</dt>
+                            <dd>@(string.IsNullOrWhiteSpace(order.ApprovedByName) ? "Not yet approved" : order.ApprovedByName)</dd>
+                        </div>
+                        <div>
+                            <dt>Approved at</dt>
+                            <dd>@(order.ApprovedAt is DateTime approved ? LocalDateTime(approved) : "—")</dd>
+                        </div>
+                    </dl>
+
+                    @if (!string.IsNullOrWhiteSpace(order.Notes))
+                    {
+                        <div class="pod-notes">
+                            <span class="pod-label">Notes</span>
+                            <p>@order.Notes</p>
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrWhiteSpace(order.DecisionRemarks) &&
+                        order.Status != (int)PurchaseOrderStatus.Rejected)
+                    {
+                        <div class="pod-notes">
+                            <span class="pod-label">Decision remarks</span>
+                            <p>@order.DecisionRemarks</p>
+                        </div>
+                    }
+                </section>
+            </aside>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private PurchaseOrderDetailView? order;
+    private bool isLoading = true;
+    private bool isSaving;
+    private string? errorMessage;
+    private string? successMessage;
+    private string approveRemarks = string.Empty;
+    private bool showReject;
+    private string rejectReason = string.Empty;
+    private List<ReceiveLine> receiveLines = new();
+
+    private bool CanReceive => receiveLines.Any(line => line.Quantity > 0);
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            order = await PurchaseOrderService.GetDetailAsync(Id);
+
+            if (order is not null)
+            {
+                receiveLines = order.Items
+                    .Where(item => item.QuantityRemaining > 0)
+                    .Select(item => new ReceiveLine
+                    {
+                        ItemId = item.Id,
+                        Description = item.Description,
+                        Remaining = item.QuantityRemaining
+                    })
+                    .ToList();
+            }
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = exception is UnauthorizedAccessException
+                ? exception.Message
+                : "The purchase order could not be loaded. Please try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task ApproveAsync()
+    {
+        if (order is null || isSaving)
+        {
+            return;
+        }
+
+        await RunActionAsync(
+            () => PurchaseOrderService.ApproveAsync(order.Id, approveRemarks),
+            "Purchase request approved. Inventory Staff can now mark it as ordered.");
+    }
+
+    private async Task RejectAsync()
+    {
+        if (order is null || isSaving)
+        {
+            return;
+        }
+
+        await RunActionAsync(
+            () => PurchaseOrderService.RejectAsync(order.Id, rejectReason),
+            "Purchase request rejected.");
+    }
+
+    private async Task MarkOrderedAsync()
+    {
+        if (order is null || isSaving)
+        {
+            return;
+        }
+
+        await RunActionAsync(
+            () => PurchaseOrderService.MarkOrderedAsync(order.Id),
+            "Purchase order marked as ordered.");
+    }
+
+    private async Task ReceiveAsync()
+    {
+        if (order is null || isSaving || !CanReceive)
+        {
+            return;
+        }
+
+        var items = receiveLines
+            .Where(line => line.Quantity > 0)
+            .Select(line => new ReceivePurchaseOrderItem(line.ItemId, line.Quantity))
+            .ToList();
+
+        await RunActionAsync(
+            () => PurchaseOrderService.ReceiveAsync(order.Id, items),
+            "Stock received. Linked repair-order lines now show Parts arrived.");
+    }
+
+    private async Task RunActionAsync(Func<Task> action, string message)
+    {
+        isSaving = true;
+        errorMessage = null;
+        successMessage = null;
+
+        try
+        {
+            await action();
+            successMessage = message;
+            showReject = false;
+            rejectReason = string.Empty;
+            approveRemarks = string.Empty;
+            await LoadAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private static string Peso(decimal value) => $"\u20B1{value:N2}";
+
+    private static string LocalDateTime(DateTime value)
+    {
+        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
+        return local.ToString("MMM d, yyyy h:mm tt");
+    }
+
+    private sealed class ReceiveLine
+    {
+        public int ItemId { get; set; }
+        public string Description { get; set; } = string.Empty;
+        public int Remaining { get; set; }
+        public int Quantity { get; set; }
+    }
+}

@@ -342,6 +342,91 @@
     }
 }
 
+.pon-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin-bottom: 18px;
+}
+
+.pon-form-grid-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.pon-field {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-bottom: 16px;
+}
+
+.pon-field:last-child {
+    margin-bottom: 0;
+}
+
+.pon-label {
+    color: #1f3b57;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.pon-input {
+    display: block;
+    width: 100%;
+    min-height: 42px;
+    box-sizing: border-box;
+    border: 1px solid #d5dbe3;
+    border-radius: 8px;
+    padding: 9px 11px;
+    background: #fff;
+    color: #243746;
+    font: inherit;
+    font-size: 14px;
+}
+
+.pon-input:focus {
+    outline: none;
+    border-color: #d9550f;
+    box-shadow: 0 0 0 0.18rem rgba(217, 85, 15, 0.14);
+}
+
+.pon-select {
+    cursor: pointer;
+}
+
+.pon-textarea {
+    min-height: 84px;
+    resize: vertical;
+}
+
+.pon-help-warn {
+    color: #99620c;
+    font-weight: 600;
+}
+
+.pon-ro-card {
+    margin-top: 16px;
+    border: 1px solid #e3e9f1;
+    border-radius: 10px;
+    padding: 15px;
+    background: #f9fbfd;
+}
+
+.pon-grid-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 16px;
+}
+
+.pon-submit-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.pon-submit-actions .pon-btn {
+    flex: 1 1 auto;
+}
+
 @media (max-width: 980px) {
     .pon-layout {
         grid-template-columns: minmax(0, 1fr);

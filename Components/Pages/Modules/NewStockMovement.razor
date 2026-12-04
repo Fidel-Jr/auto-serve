@@ -1,0 +1,399 @@
+@page "/stock-movements/new"
+@attribute [Authorize(Policy = Permissions.PartsView)]
+@using AutoServe.Services.Parts
+@inject IStockMovementsService MovementService
+@inject NavigationManager Navigation
+
+<div class="nsm-page">
+    <nav class="nsm-breadcrumb" aria-label="Breadcrumb">
+        <a href="/stock-movements">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15"
+                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 12H5M11 18l-6-6 6-6" />
+            </svg>
+            Stock movements
+        </a>
+    </nav>
+
+    @if (isLoading)
+    {
+        <section class="nsm-card nsm-state" role="status">
+            <span class="nsm-spinner" aria-hidden="true"></span>
+            <span>Loading the stock movement form...</span>
+        </section>
+    }
+    else if (formContext is null)
+    {
+        <section class="nsm-card nsm-state">
+            <h1 class="nsm-state-title">New stock movement unavailable</h1>
+            <p>@(loadError ?? "The form could not be loaded.")</p>
+            <a class="nsm-btn nsm-btn-secondary" href="/stock-movements">Back to stock movements</a>
+        </section>
+    }
+    else
+    {
+        <header class="nsm-header">
+            <h1 class="nsm-title">New stock movement</h1>
+            <p class="nsm-subtitle">
+                @formContext.BranchName (@formContext.BranchCode). Deliveries from a purchase order
+                are recorded when the order is received.
+            </p>
+        </header>
+
+        @if (!string.IsNullOrWhiteSpace(formError))
+        {
+            <div class="nsm-alert nsm-alert-error" role="alert">@formError</div>
+        }
+
+        <div class="nsm-layout">
+            <div class="nsm-main">
+                <section class="nsm-card">
+                    <h2 class="nsm-card-title">What happened?</h2>
+                    <div class="nsm-types" role="radiogroup" aria-label="Movement type">
+                        <button type="button"
+                                class="nsm-type @(formType == MovementType.StockIn ? "is-active" : string.Empty)"
+                                role="radio" aria-checked="@(formType == MovementType.StockIn)"
+                                @onclick="() => SelectType(MovementType.StockIn)">
+                            <span class="nsm-type-title">Stock in</span>
+                            <span class="nsm-type-text">Stock received without a purchase order.</span>
+                        </button>
+                        <button type="button"
+                                class="nsm-type @(formType == MovementType.Return ? "is-active" : string.Empty)"
+                                role="radio" aria-checked="@(formType == MovementType.Return)"
+                                @onclick="() => SelectType(MovementType.Return)">
+                            <span class="nsm-type-title">Return</span>
+                            <span class="nsm-type-text">An issued part came back from a repair order.</span>
+                        </button>
+                        <button type="button"
+                                class="nsm-type @(formType == MovementType.Damage ? "is-active" : string.Empty)"
+                                role="radio" aria-checked="@(formType == MovementType.Damage)"
+                                @onclick="() => SelectType(MovementType.Damage)">
+                            <span class="nsm-type-title">Damage</span>
+                            <span class="nsm-type-text">Stock was damaged, expired or lost.</span>
+                        </button>
+                        <button type="button"
+                                class="nsm-type @(formType == MovementType.Adjustment ? "is-active" : string.Empty)"
+                                role="radio" aria-checked="@(formType == MovementType.Adjustment)"
+                                @onclick="() => SelectType(MovementType.Adjustment)">
+                            <span class="nsm-type-title">Adjustment</span>
+                            <span class="nsm-type-text">Correct the count after checking the shelf.</span>
+                        </button>
+                    </div>
+                </section>
+
+                <section class="nsm-card">
+                    <h2 class="nsm-card-title">Details</h2>
+
+                    @if (formType == MovementType.Return)
+                    {
+                        <div class="nsm-field">
+                            <label class="nsm-label" for="returnLine">Issued repair-order part <span class="nsm-req">*</span></label>
+                            <select id="returnLine" class="nsm-input nsm-select"
+                                    @bind="formReturnLineId" @bind:after="OnReturnLineChanged">
+                                <option value="0">Choose an issued part line</option>
+                                @foreach (var line in formContext.ReturnLines)
+                                {
+                                    <option value="@line.RepairOrderPartId">
+                                        @line.RoNumber — @line.PartNo @line.EntityDescription (returns left: @line.QuantityRemaining)
+                                    </option>
+                                }
+                            </select>
+                            @if (formContext.ReturnLines.Count == 0)
+                            {
+                                <p class="nsm-help nsm-help-warn">No issued parts can be returned in this branch.</p>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="nsm-field">
+                            <label class="nsm-label" for="movementPart">Part <span class="nsm-req">*</span></label>
+                            <select id="movementPart" class="nsm-input nsm-select"
+                                    @bind="formPartId" @bind:after="OnPartChanged">
+                                <option value="0">Choose a part</option>
+                                @foreach (var part in formContext.Parts)
+                                {
+                                    <option value="@part.Id">@part.PartNo — @part.Name (on hand: @part.QuantityOnHand)</option>
+                                }
+                            </select>
+                        </div>
+                    }
+
+                    @if (formType == MovementType.Adjustment)
+                    {
+                        <div class="nsm-field">
+                            <span class="nsm-label">Direction</span>
+                            <div class="nsm-toggle" role="group" aria-label="Adjustment direction">
+                                <button type="button" class="nsm-toggle-btn @(formIncrease ? "is-active" : string.Empty)"
+                                        aria-pressed="@formIncrease" @onclick="() => formIncrease = true">
+                                    Increase stock
+                                </button>
+                                <button type="button" class="nsm-toggle-btn @(!formIncrease ? "is-active" : string.Empty)"
+                                        aria-pressed="@(!formIncrease)" @onclick="() => formIncrease = false">
+                                    Decrease stock
+                                </button>
+                            </div>
+                        </div>
+                    }
+
+                    <div class="nsm-field">
+                        <label class="nsm-label" for="movementQuantity">Quantity <span class="nsm-req">*</span></label>
+                        <input id="movementQuantity" class="nsm-input" type="number" min="1"
+                               @bind="formQuantity" />
+                    </div>
+
+                    @if (formType == MovementType.StockIn)
+                    {
+                        <div class="nsm-field">
+                            <label class="nsm-label" for="movementUnitCost">Unit cost</label>
+                            <input id="movementUnitCost" class="nsm-input" type="number" min="0" step="0.01"
+                                   @bind="formUnitCost" />
+                        </div>
+                    }
+
+                    <div class="nsm-field">
+                        <label class="nsm-label" for="movementReason">
+                            Reason
+                            @if (ReasonRequired)
+                            {
+                                <span class="nsm-req">*</span>
+                            }
+                        </label>
+                        <textarea id="movementReason" class="nsm-input nsm-textarea" rows="3"
+                                  placeholder="e.g. Count correction after shelf audit"
+                                  @bind="formReason"></textarea>
+                    </div>
+
+                    @if (StockAfter < 0)
+                    {
+                        <div class="nsm-note nsm-note-danger">
+                            This movement would take stock below zero. Reduce the quantity or choose another direction.
+                        </div>
+                    }
+                    else if (WillNeedApproval)
+                    {
+                        <div class="nsm-note nsm-note-warn">
+                            This movement is over the branch threshold of @Peso(formContext.StockAdjustmentThreshold).
+                            It will wait for Owner/Admin approval before posting.
+                        </div>
+                    }
+                </section>
+            </div>
+
+            <aside class="nsm-sidebar">
+                <section class="nsm-card nsm-summary">
+                    <h2 class="nsm-card-title">Summary</h2>
+
+                    <div class="nsm-summary-row">
+                        <span class="nsm-summary-label">Part</span>
+                        <span class="nsm-summary-value">
+                            @(SelectedPart is null ? "Not chosen" : SelectedPart.PartNo)
+                        </span>
+                    </div>
+                    <div class="nsm-summary-row">
+                        <span class="nsm-summary-label">Stock now</span>
+                        <span class="nsm-summary-value">@(SelectedPart is null ? "—" : CurrentStock.ToString())</span>
+                    </div>
+                    <div class="nsm-summary-row">
+                        <span class="nsm-summary-label">Change</span>
+                        <span class="nsm-summary-value @(SignedQuantity > 0 ? "is-up" : SignedQuantity < 0 ? "is-down" : string.Empty)">
+                            @(SelectedPart is null ? "—" : $"{(SignedQuantity > 0 ? "+" : string.Empty)}{SignedQuantity}")
+                        </span>
+                    </div>
+                    <div class="nsm-summary-row">
+                        <span class="nsm-summary-label">Stock after</span>
+                        <span class="nsm-summary-value @(StockAfter < 0 ? "is-down" : string.Empty)">
+                            @(SelectedPart is null ? "—" : StockAfter.ToString())
+                        </span>
+                    </div>
+
+                    <div class="nsm-info @(WillNeedApproval ? "nsm-info-warn" : string.Empty)">
+                        <strong>@(WillNeedApproval ? "Needs approval" : "Posts immediately")</strong>
+                        <span>
+                            @if (SelectedPart is null)
+                            {
+                                @:Choose a part and quantity to see how this is handled.
+                            }
+                            else if (WillNeedApproval)
+                            {
+                                @:This exceeds the branch threshold and will wait for Owner/Admin approval.
+                            }
+                            else
+                            {
+                                @:This movement will be posted as soon as you record it.
+                            }
+                        </span>
+                    </div>
+
+                    <button type="button" class="nsm-btn nsm-btn-primary nsm-btn-block"
+                            disabled="@(isSaving || !CanSubmit)" @onclick="SubmitMovementAsync">
+                        @(isSaving ? "Recording..." : "Record movement")
+                    </button>
+
+                    <p class="nsm-footnote">
+                        The Owner/Admin sets the approval limit for each branch in Branch setup.
+                    </p>
+                </section>
+            </aside>
+        </div>
+    }
+</div>
+
+@code {
+    private StockMovementFormContext? formContext;
+    private bool isLoading = true;
+    private string? loadError;
+
+    private MovementType formType = MovementType.StockIn;
+    private int formPartId;
+    private int formReturnLineId;
+    private int formQuantity = 1;
+    private decimal? formUnitCost;
+    private string formReason = string.Empty;
+    private bool formIncrease = true;
+    private bool isSaving;
+    private string? formError;
+
+    private StockReturnLineOption? SelectedReturnLine =>
+        formContext?.ReturnLines.FirstOrDefault(line => line.RepairOrderPartId == formReturnLineId);
+
+    private StockMovementPartOption? SelectedPart
+    {
+        get
+        {
+            if (formContext is null)
+            {
+                return null;
+            }
+
+            var partId = formType == MovementType.Return
+                ? SelectedReturnLine?.PartId ?? 0
+                : formPartId;
+
+            return formContext.Parts.FirstOrDefault(part => part.Id == partId);
+        }
+    }
+
+    private int CurrentStock => SelectedPart?.QuantityOnHand ?? 0;
+
+    private int SignedQuantity => formQuantity <= 0
+        ? 0
+        : formType switch
+        {
+            MovementType.StockIn or MovementType.Return => formQuantity,
+            MovementType.Damage => -formQuantity,
+            MovementType.Adjustment => formIncrease ? formQuantity : -formQuantity,
+            _ => 0
+        };
+
+    private int StockAfter => CurrentStock + SignedQuantity;
+
+    private bool ReasonRequired =>
+        formType is MovementType.StockIn or MovementType.Damage or MovementType.Adjustment;
+
+    private decimal EffectiveUnitCost => formType == MovementType.StockIn
+        ? formUnitCost is > 0 ? formUnitCost.Value : SelectedPart?.CostPrice ?? 0m
+        : SelectedPart?.CostPrice ?? 0m;
+
+    private bool WillNeedApproval =>
+        formContext is not null &&
+        SelectedPart is not null &&
+        Math.Abs(SignedQuantity) * EffectiveUnitCost > formContext.StockAdjustmentThreshold;
+
+    private bool CanSubmit =>
+        !isSaving &&
+        SelectedPart is not null &&
+        formQuantity > 0 &&
+        StockAfter >= 0 &&
+        (!ReasonRequired || !string.IsNullOrWhiteSpace(formReason)) &&
+        (formType != MovementType.Return || SelectedReturnLine is not null);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            formContext = await MovementService.GetFormContextAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            loadError = exception.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void SelectType(MovementType type)
+    {
+        if (formType == type)
+        {
+            return;
+        }
+
+        formType = type;
+        formPartId = 0;
+        formReturnLineId = 0;
+        formQuantity = 1;
+        formUnitCost = null;
+        formReason = string.Empty;
+        formIncrease = true;
+        formError = null;
+    }
+
+    private void OnPartChanged()
+    {
+        formUnitCost = SelectedPart?.CostPrice;
+        formError = null;
+    }
+
+    private void OnReturnLineChanged()
+    {
+        formUnitCost = SelectedPart?.CostPrice;
+        formQuantity = SelectedReturnLine is null ? 1 : Math.Max(1, SelectedReturnLine.QuantityRemaining);
+        formError = null;
+    }
+
+    private async Task SubmitMovementAsync()
+    {
+        if (!CanSubmit || SelectedPart is null || isSaving)
+        {
+            return;
+        }
+
+        isSaving = true;
+        formError = null;
+
+        try
+        {
+            var result = await MovementService.PostAsync(new PostStockMovementRequest(
+                formType,
+                SelectedPart.Id,
+                formQuantity,
+                formType == MovementType.StockIn ? formUnitCost : null,
+                formReason,
+                formIncrease,
+                formType == MovementType.Return ? formReturnLineId : null));
+
+            var message = result.RequiresApproval
+                ? "Waiting for Owner/Admin approval. The movement has not been posted yet."
+                : $"Recorded {StockMovementText.MovementTypeLabel((int)formType)} movement for {SelectedPart.PartNo}.";
+            var tab = result.RequiresApproval ? "pending" : "history";
+
+            Navigation.NavigateTo(
+                $"/stock-movements?tab={tab}&notice={Uri.EscapeDataString(message)}");
+        }
+        catch (Exception exception)
+        {
+            formError = exception.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private static string Peso(decimal value) => $"\u20B1{value:N2}";
+}

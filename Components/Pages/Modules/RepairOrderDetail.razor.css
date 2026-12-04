@@ -216,6 +216,57 @@
     color: #24633d;
 }
 
+.rod-arrived-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+    padding: 0.8rem 1rem;
+    border: 1px solid #bfe3cc;
+    border-radius: 8px;
+    background-color: #eef8f1;
+    color: #24633d;
+    font-size: 0.88rem;
+}
+
+.rod-arrived-banner strong {
+    font-weight: 700;
+}
+
+.rod-check-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    margin-bottom: 1rem;
+}
+
+.rod-check-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--as-border, #e3e8ef);
+    border-radius: 8px;
+    font-size: 0.88rem;
+    cursor: pointer;
+}
+
+.rod-check-row input {
+    margin-top: 0.2rem;
+}
+
+.rod-check-row span {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+}
+
+.rod-check-meta {
+    color: #6b7a8d;
+    font-size: 0.8rem;
+}
+
 .rod-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 360px;
@@ -432,6 +483,17 @@
 .rod-badge-warn {
     background-color: #fbe7d8;
     color: #a54a12;
+}
+
+.rod-badge-done {
+    background-color: #e6f4ec;
+    color: #1f7a45;
+}
+
+.rod-arrived-badge {
+    margin-left: 0.35rem;
+    background-color: #e6f4ec;
+    color: #1f7a45;
 }
 
 .rod-estimate-row {

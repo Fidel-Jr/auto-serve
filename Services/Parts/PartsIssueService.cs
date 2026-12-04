@@ -5,6 +5,7 @@ using AutoServe.Entities.Part;
 using AutoServe.Entities.RepairOrder;
 using AutoServe.Entities.Technician;
 using AutoServe.Services.Auth;
+using AutoServe.Services.RepairOrders;
 using Microsoft.EntityFrameworkCore;
 using Permissions = AutoServe.Services.Auth.Permissions;
 
@@ -136,15 +137,18 @@ public sealed class PartsIssueService : IPartsIssueService
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly ICurrentUser _currentUser;
     private readonly IStockService _stockService;
+    private readonly IStatusWorkflowService _statusWorkflow;
 
     public PartsIssueService(
         IDbContextFactory<AppDbContext> dbContextFactory,
         ICurrentUser currentUser,
-        IStockService stockService)
+        IStockService stockService,
+        IStatusWorkflowService statusWorkflow)
     {
         _dbContextFactory = dbContextFactory;
         _currentUser = currentUser;
         _stockService = stockService;
+        _statusWorkflow = statusWorkflow;
     }
 
     public async Task<PartsIssueQueueContext> GetQueueAsync(
@@ -420,6 +424,8 @@ public sealed class PartsIssueService : IPartsIssueService
         line.IssuedAt = now;
         line.UpdatedAt = now;
 
+        await ResumeWorkIfPartsAreCompleteAsync(dbContext, line, repairOrder, cancellationToken);
+
         dbContext.AuditLogs.Add(new AuditLog
         {
             BranchId = branchId,
@@ -444,6 +450,48 @@ public sealed class PartsIssueService : IPartsIssueService
 
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// When an awaiting-parts repair order has every approved catalog part line fully
+    /// issued, the work can continue, so the repair order returns to In Progress.
+    /// </summary>
+    private async Task ResumeWorkIfPartsAreCompleteAsync(
+        AppDbContext dbContext,
+        RepairOrderPart line,
+        RepairOrder repairOrder,
+        CancellationToken cancellationToken)
+    {
+        if (repairOrder.Status != (int)RepairOrderStatus.AwaitingParts ||
+            line.QuantityIssued < line.Quantity)
+        {
+            return;
+        }
+
+        var anotherLinePending = await dbContext.RepairOrderParts
+            .AsNoTracking()
+            .AnyAsync(
+                candidate =>
+                    candidate.RepairOrderId == repairOrder.Id &&
+                    candidate.Id != line.Id &&
+                    !candidate.IsDeleted &&
+                    candidate.PartId != null &&
+                    candidate.Status == (int)RepairOrderLineStatus.Approved &&
+                    candidate.QuantityIssued < candidate.Quantity,
+                cancellationToken);
+
+        if (anotherLinePending)
+        {
+            return;
+        }
+
+        await _statusWorkflow.ChangeStatusAsync(
+            dbContext,
+            new ChangeRepairOrderStatusRequest(
+                repairOrder.Id,
+                RepairOrderStatus.InProgress,
+                "All approved parts issued; work resumed."),
+            cancellationToken);
     }
 
     private static async Task<IReadOnlyList<PartsIssueTechnicianOption>> GetActiveTechniciansAsync(

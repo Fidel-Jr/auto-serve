@@ -1,5 +1,6 @@
 ﻿using AutoServe.Data;
 using AutoServe.Entities.Auth;
+using AutoServe.Services.Approvals;
 using AutoServe.Services.Auth;
 using AutoServe.Services.Auth.Authorization;
 using AutoServe.Services.Catalog;
@@ -59,6 +60,9 @@ public static class MauiProgram
         builder.Services.AddScoped<IPartsIssueService, PartsIssueService>();
         builder.Services.AddScoped<IStockMovementsService, StockMovementsService>();
         builder.Services.AddScoped<IPurchaseRequestPreviewService, PurchaseRequestPreviewService>();
+        builder.Services.AddScoped<IPurchaseOrderService, PurchaseOrderService>();
+        builder.Services.AddScoped<ILowStockService, LowStockService>();
+        builder.Services.AddScoped<IApprovalsService, ApprovalsService>();
         builder.Services.AddScoped<ISupplierService, SupplierService>();
         builder.Services.AddScoped<AuthStateProvider>();
         builder.Services.AddScoped<AuthenticationStateProvider>(serviceProvider =>

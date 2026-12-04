@@ -50,6 +50,8 @@ public static class Permissions
     public const string PartsAdjustStock = "Parts.AdjustStock";
     public const string PartsRequestStockAdjustment = "Parts.RequestStockAdjustment";
     public const string PartsRequestPurchaseOrder = "Parts.RequestPurchaseOrder";
+    public const string PartsPurchaseOrdersView = "Parts.PurchaseOrdersView";
+    public const string PartsMarkPurchaseOrderOrdered = "Parts.MarkPurchaseOrderOrdered";
 
     // Repair orders
     public const string RepairOrdersView = "RepairOrders.View";
@@ -118,6 +120,7 @@ public static class Permissions
         SuppliersView, SuppliersCreate, SuppliersEdit,
         PartsView, PartsCreate, PartsEdit, PartsIssue, PartsReceiveStock,
         PartsAdjustStock, PartsRequestStockAdjustment, PartsRequestPurchaseOrder,
+        PartsPurchaseOrdersView, PartsMarkPurchaseOrderOrdered,
         RepairOrdersView, RepairOrdersCreate, RepairOrdersAssign,
         RepairOrdersComplete, RepairOrdersRecordWork, RepairOrdersViewCosts,
         EstimatesView, EstimatesDraft, EstimatesPrice, EstimatesSend,

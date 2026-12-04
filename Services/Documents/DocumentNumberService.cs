@@ -15,6 +15,7 @@ public static class DocumentTypes
     public const string Part = "Part";
     public const string Estimate = "Estimate";
     public const string RepairOrder = "RepairOrder";
+    public const string PurchaseOrder = "PurchaseOrder";
 }
 
 public interface IDocumentNumberService
@@ -46,7 +47,8 @@ public sealed class DocumentNumberService : IDocumentNumberService
             [DocumentTypes.Service] = ("SVC", 4),
             [DocumentTypes.Part] = ("PRT-", 4),
             [DocumentTypes.Estimate] = ("EST-", 4),
-            [DocumentTypes.RepairOrder] = ("RO", 4)
+            [DocumentTypes.RepairOrder] = ("RO", 4),
+            [DocumentTypes.PurchaseOrder] = ("PO", 4)
         };
 
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
@@ -84,7 +86,7 @@ public sealed class DocumentNumberService : IDocumentNumberService
             throw new InvalidOperationException("The current user has no branch assigned.");
         }
 
-        var isBranchScoped = documentType == DocumentTypes.RepairOrder;
+        var isBranchScoped = documentType is DocumentTypes.RepairOrder or DocumentTypes.PurchaseOrder;
 
         var sequence = isBranchScoped
             ? await dbContext.DocumentSequences
@@ -117,7 +119,8 @@ public sealed class DocumentNumberService : IDocumentNumberService
                         code = code[..6];
                     }
 
-                    prefix = $"RO-{code}-";
+                    var basePrefix = prefix.TrimEnd('-');
+                    prefix = $"{basePrefix}-{code}-";
                 }
             }
 

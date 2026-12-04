@@ -1,0 +1,508 @@
+﻿@page "/approvals"
+@attribute [Authorize(Policy = Permissions.ApprovalsView)]
+@using AutoServe.Services.Approvals
+@using AutoServe.Services.RepairOrders
+@inject IApprovalsService ApprovalsService
+
+<div class="apv-page">
+    <header class="apv-header">
+        <div>
+            <h1 class="apv-title">Approvals</h1>
+            <p class="apv-subtitle">
+                <span class="apv-branch-chip">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 9.5 12 4l9 5.5-9 5.5z" />
+                        <path d="M3 9.5V17l9 5 9-5V9.5" />
+                    </svg>
+                    @BranchLabel
+                </span>
+                Pending purchase orders and stock adjustments, decided by the Owner or an Administrator.
+            </p>
+        </div>
+    </header>
+
+    <div class="apv-stats">
+        <section class="apv-stat">
+            <span class="apv-stat-label">Waiting approval</span>
+            <strong class="apv-stat-value">@(stats?.Total ?? 0)</strong>
+        </section>
+        <section class="apv-stat">
+            <span class="apv-stat-label">Purchase orders</span>
+            <strong class="apv-stat-value">@(stats?.PurchaseOrders ?? 0)</strong>
+        </section>
+        <section class="apv-stat">
+            <span class="apv-stat-label">Stock adjustments</span>
+            <strong class="apv-stat-value">@(stats?.StockAdjustments ?? 0)</strong>
+        </section>
+    </div>
+
+    <section class="apv-card">
+        <div class="apv-tabs" role="tablist" aria-label="Filter approvals by request type">
+            @foreach (var tab in TypeTabs)
+            {
+                var active = typeFilter == tab.RequestType;
+                <button type="button" class="apv-tab @(active ? "is-active" : string.Empty)"
+                        role="tab" aria-selected="@active"
+                        @onclick="() => SelectTypeAsync(tab.RequestType)">
+                    @tab.Label
+                </button>
+            }
+        </div>
+
+        <div class="apv-filters">
+            <div class="apv-filter apv-filter-search">
+                <label class="apv-label" for="approvalSearch">Search</label>
+                <div class="apv-search">
+                    <svg class="apv-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5" />
+                        <path d="M15.8 15.8 21 21" />
+                    </svg>
+                    <input id="approvalSearch" class="apv-input apv-search-input" type="search"
+                           placeholder="Reference, reason or requester"
+                           @bind="search" @bind:event="oninput" @bind:after="ResetAndLoadAsync" />
+                </div>
+            </div>
+
+            @if (context?.CanSelectBranch == true)
+            {
+                <div class="apv-filter">
+                    <label class="apv-label" for="approvalBranch">Branch</label>
+                    <select id="approvalBranch" class="apv-input apv-select"
+                            @bind="branchFilter" @bind:after="ResetAndLoadAsync">
+                        <option value="">All branches</option>
+                        @foreach (var branch in context.Branches)
+                        {
+                            <option value="@branch.Id">@branch.Name (@branch.BranchCode)</option>
+                        }
+                    </select>
+                </div>
+            }
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="apv-alert apv-alert-error" role="alert">@errorMessage</div>
+        }
+        @if (!string.IsNullOrWhiteSpace(successMessage))
+        {
+            <div class="apv-alert apv-alert-success" role="status">@successMessage</div>
+        }
+
+        <div class="apv-table-scroll">
+            <table class="apv-table">
+                <thead>
+                    <tr>
+                        <th>Requested</th>
+                        <th>Type</th>
+                        <th>Reference</th>
+                        @if (context?.CanSelectBranch == true)
+                        {
+                            <th>Branch</th>
+                        }
+                        <th class="apv-num-col">Value</th>
+                        <th>Reason</th>
+                        <th>Requested by</th>
+                        <th class="apv-actions-col"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (isLoading)
+                    {
+                        <tr>
+                            <td colspan="@ColumnCount" class="apv-empty" role="status">
+                                <span class="apv-loading">
+                                    <span class="apv-spinner" aria-hidden="true"></span>
+                                    <span>Loading pending approvals...</span>
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                    else if (result is null || result.Items.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="@ColumnCount" class="apv-empty">
+                                @(string.IsNullOrWhiteSpace(search) && typeFilter is null && string.IsNullOrWhiteSpace(branchFilter)
+                                    ? "Nothing is waiting for approval."
+                                    : "No pending approvals match your filters.")
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var row in result.Items)
+                        {
+                            <tr>
+                                <td class="apv-date">
+                                    <span>@LocalDateTime(row.CreatedAt)</span>
+                                    <small>@TimeAgo(row.CreatedAt)</small>
+                                </td>
+                                <td>
+                                    <span class="apv-type apv-type-@row.RequestType">@row.RequestTypeText</span>
+                                </td>
+                                <td class="apv-reference">
+                                    <a class="apv-link" href="@row.OpenHref">@row.ReferenceLabel</a>
+                                    <span>@row.Detail</span>
+                                </td>
+                                @if (context?.CanSelectBranch == true)
+                                {
+                                    <td class="apv-branch">
+                                        <strong>@row.BranchCode</strong>
+                                        <span>@row.BranchName</span>
+                                    </td>
+                                }
+                                <td class="apv-num">@Peso(row.Amount)</td>
+                                <td class="apv-reason">@row.Reason</td>
+                                <td class="apv-user">@row.RequestedByName</td>
+                                <td class="apv-row-actions">
+                                    @if (row.CanDecide)
+                                    {
+                                        <button type="button" class="apv-btn apv-btn-primary apv-btn-sm"
+                                                @onclick="() => OpenDecision(row, false)">
+                                            Approve
+                                        </button>
+                                        <button type="button" class="apv-btn apv-btn-secondary apv-btn-sm"
+                                                @onclick="() => OpenDecision(row, true)">
+                                            Reject
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <span class="apv-muted">Your request</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="apv-footer">
+            <span>Showing @StartItem to @EndItem of @(result?.TotalCount ?? 0) requests</span>
+            <div class="apv-pager">
+                <button type="button" class="apv-btn apv-btn-secondary apv-btn-sm"
+                        disabled="@(result is null || page <= 1 || isLoading)"
+                        @onclick="() => ChangePageAsync(-1)">Previous</button>
+                <button type="button" class="apv-btn apv-btn-secondary apv-btn-sm"
+                        disabled="@(result is null || page >= TotalPages || isLoading)"
+                        @onclick="() => ChangePageAsync(1)">Next</button>
+            </div>
+        </div>
+    </section>
+
+    @if (selected is not null)
+    {
+        <div class="apv-modal-backdrop" @onclick="CloseDecision"></div>
+        <section class="apv-modal" role="dialog" aria-modal="true" aria-labelledby="approvalDecisionTitle">
+            <div class="apv-modal-header">
+                <div>
+                    <h2 id="approvalDecisionTitle" class="apv-modal-title">
+                        @(isRejecting ? "Reject request" : "Approve request")
+                    </h2>
+                    <p class="apv-modal-subtitle">@selected.ReferenceLabel — @selected.Detail</p>
+                </div>
+                <button type="button" class="apv-modal-close" aria-label="Close" @onclick="CloseDecision">&times;</button>
+            </div>
+
+            <div class="apv-modal-body">
+                @if (!string.IsNullOrWhiteSpace(decisionError))
+                {
+                    <div class="apv-alert apv-alert-error" role="alert">@decisionError</div>
+                }
+
+                <p class="apv-help">
+                    @selected.RequestTypeText for @selected.BranchName (@selected.BranchCode), requested by
+                    @selected.RequestedByName. Value @Peso(selected.Amount). Reason: @selected.Reason
+                </p>
+
+                @if (!isRejecting && selected.IsPurchaseOrder)
+                {
+                    <p class="apv-help">
+                        Approving lets Inventory Staff place the order with the supplier.
+                    </p>
+                }
+                @if (!isRejecting && selected.IsStockAdjustment)
+                {
+                    <p class="apv-help">
+                        Approving posts the stock movement and updates the quantity on hand.
+                    </p>
+                }
+
+                <div class="apv-field">
+                    <label class="apv-label" for="decisionRemarks">
+                        @(isRejecting ? "Reason" : "Remarks")
+                        @if (isRejecting)
+                        {
+                            <span class="apv-required">Required</span>
+                        }
+                    </label>
+                    <textarea id="decisionRemarks" class="apv-input apv-textarea" rows="3"
+                              placeholder="@(isRejecting ? "Why is this request being rejected?" : "Optional remarks")"
+                              @bind="decisionRemarks"></textarea>
+                </div>
+            </div>
+
+            <div class="apv-modal-actions">
+                <button type="button" class="apv-btn apv-btn-secondary" @onclick="CloseDecision"
+                        disabled="@isDeciding">Cancel</button>
+                <button type="button" class="apv-btn @(isRejecting ? "apv-btn-danger" : "apv-btn-primary")"
+                        disabled="@isDeciding" @onclick="SubmitDecisionAsync">
+                    @(isDeciding ? "Saving..." : isRejecting ? "Reject request" : "Approve request")
+                </button>
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    private const int PageSize = 10;
+
+    private static readonly (int? RequestType, string Label)[] TypeTabs =
+    {
+        (null, "All"),
+        (ApprovalRequestTypes.PurchaseOrder, "Purchase orders"),
+        (ApprovalRequestTypes.StockAdjustment, "Stock adjustments")
+    };
+
+    private ApprovalInboxContext? context;
+    private ApprovalInboxStats? stats;
+    private ApprovalInboxPage? result;
+    private string search = string.Empty;
+    private string branchFilter = string.Empty;
+    private int? typeFilter;
+    private int page = 1;
+    private bool isLoading = true;
+    private string? errorMessage;
+    private string? successMessage;
+
+    private ApprovalInboxRow? selected;
+    private bool isRejecting;
+    private string decisionRemarks = string.Empty;
+    private bool isDeciding;
+    private string? decisionError;
+
+    private string BranchLabel
+    {
+        get
+        {
+            if (context is null)
+            {
+                return "this branch";
+            }
+
+            if (context.CanSelectBranch && int.TryParse(branchFilter, out var branchId))
+            {
+                var branch = context.Branches.FirstOrDefault(candidate => candidate.Id == branchId);
+                if (branch is not null)
+                {
+                    return $"{branch.Name} ({branch.BranchCode})";
+                }
+            }
+
+            return $"{context.BranchName} ({context.BranchCode})";
+        }
+    }
+
+    private int ColumnCount => context?.CanSelectBranch == true ? 8 : 7;
+
+    private int StartItem => result is null || result.TotalCount == 0
+        ? 0
+        : ((page - 1) * PageSize) + 1;
+
+    private int EndItem => result is null
+        ? 0
+        : Math.Min(page * PageSize, result.TotalCount);
+
+    private int TotalPages => result is null || result.TotalCount == 0
+        ? 1
+        : (int)Math.Ceiling(result.TotalCount / (double)PageSize);
+
+    private int? SelectedBranchId =>
+        int.TryParse(branchFilter, out var value) ? value : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            context = await ApprovalsService.GetContextAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = exception.Message;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task SelectTypeAsync(int? requestType)
+    {
+        if (typeFilter == requestType)
+        {
+            return;
+        }
+
+        typeFilter = requestType;
+        page = 1;
+        successMessage = null;
+        await LoadAsync();
+    }
+
+    private async Task ResetAndLoadAsync()
+    {
+        page = 1;
+        successMessage = null;
+        await LoadAsync();
+    }
+
+    private async Task ChangePageAsync(int delta)
+    {
+        var target = page + delta;
+
+        if (target < 1 || target > TotalPages)
+        {
+            return;
+        }
+
+        page = target;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            stats = await ApprovalsService.GetStatsAsync(SelectedBranchId);
+
+            result = await ApprovalsService.GetPendingAsync(new ApprovalInboxFilter(
+                SelectedBranchId,
+                typeFilter,
+                search,
+                page,
+                PageSize));
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OpenDecision(ApprovalInboxRow row, bool reject)
+    {
+        selected = row;
+        isRejecting = reject;
+        decisionRemarks = string.Empty;
+        decisionError = null;
+    }
+
+    private void CloseDecision()
+    {
+        if (isDeciding)
+        {
+            return;
+        }
+
+        selected = null;
+    }
+
+    private async Task SubmitDecisionAsync()
+    {
+        if (selected is null || isDeciding)
+        {
+            return;
+        }
+
+        if (isRejecting && string.IsNullOrWhiteSpace(decisionRemarks))
+        {
+            decisionError = "Enter a reason for rejecting the request.";
+            return;
+        }
+
+        isDeciding = true;
+        decisionError = null;
+        successMessage = null;
+
+        try
+        {
+            if (isRejecting)
+            {
+                await ApprovalsService.RejectAsync(selected.Id, decisionRemarks);
+                successMessage = $"Rejected the {selected.RequestTypeText.ToLowerInvariant()} " +
+                    $"request for {selected.ReferenceLabel}.";
+            }
+            else
+            {
+                await ApprovalsService.ApproveAsync(selected.Id, decisionRemarks);
+                successMessage = selected.IsPurchaseOrder
+                    ? $"Approved purchase request {selected.ReferenceLabel}."
+                    : $"Approved and posted the stock adjustment for {selected.ReferenceLabel}.";
+            }
+
+            selected = null;
+            await LoadAsync();
+        }
+        catch (Exception exception)
+        {
+            decisionError = exception.Message;
+        }
+        finally
+        {
+            isDeciding = false;
+        }
+    }
+
+    private static string Peso(decimal value) => $"\u20B1{value:N2}";
+
+    private static string LocalDateTime(DateTime value)
+    {
+        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
+        return local.ToString("MMM d, yyyy h:mm tt");
+    }
+
+    private static string TimeAgo(DateTime value)
+    {
+        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
+        var delta = DateTime.Now - local;
+
+        if (delta < TimeSpan.Zero)
+        {
+            delta = TimeSpan.Zero;
+        }
+
+        if (delta.TotalMinutes < 1)
+        {
+            return "Just now";
+        }
+
+        if (delta.TotalMinutes < 60)
+        {
+            var minutes = (int)delta.TotalMinutes;
+            return minutes == 1 ? "1 min ago" : $"{minutes} min ago";
+        }
+
+        if (delta.TotalHours < 24)
+        {
+            var hours = (int)delta.TotalHours;
+            return hours == 1 ? "1 hr ago" : $"{hours} hrs ago";
+        }
+
+        if (delta.TotalDays < 2)
+        {
+            return "Yesterday";
+        }
+
+        return $"{(int)delta.TotalDays} days ago";
+    }
+}

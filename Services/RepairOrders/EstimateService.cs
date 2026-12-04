@@ -20,11 +20,13 @@ public static class ApprovalRequestTypes
 {
     public const int EstimateDiscount = 1;
     public const int StockAdjustment = 2;
+    public const int PurchaseOrder = 3;
 }
 
 public static class ApprovalReferenceTypes
 {
     public const int Estimate = 1;
+    public const int PurchaseOrder = 2;
 }
 
 public static class ApprovalRequestStatus

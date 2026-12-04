@@ -8,6 +8,8 @@ using AutoServe.Entities.Part;
 using AutoServe.Entities.Technician;
 using AutoServe.Entities.Service;
 using AutoServe.Entities.RepairOrder;
+using AutoServe.Entities.Billing;
+using AutoServe.Entities.PointOfSale;
 
 namespace AutoServe.Data
 {
@@ -43,6 +45,12 @@ namespace AutoServe.Data
         public DbSet<RepairOrderPart> RepairOrderParts { get; set; }
         public DbSet<ApprovalRequest> ApprovalRequests { get; set; }
         public DbSet<AuditLog> AuditLogs { get; set; }
+        public DbSet<Invoice> Invoices { get; set; }
+        public DbSet<InvoiceItem> InvoiceItems { get; set; }
+        public DbSet<Payment> Payments { get; set; }
+        public DbSet<RefundVoid> RefundVoids { get; set; }
+        public DbSet<PosTransaction> PosTransactions { get; set; }
+        public DbSet<PosTransactionItem> PosTransactionItems { get; set; }
 
         public AppDbContext(DbContextOptions<AppDbContext> options)
         : base(options)
@@ -856,7 +864,7 @@ namespace AutoServe.Data
                     .IsRequired();
 
                 entity.HasOne(i => i.PurchaseOrder)
-                    .WithMany()
+                    .WithMany(p => p.Items)
                     .HasForeignKey(i => i.PurchaseOrderId)
                     .OnDelete(DeleteBehavior.Cascade);
 
@@ -882,6 +890,7 @@ namespace AutoServe.Data
                 entity.Property(r => r.Complaint).HasMaxLength(500).IsRequired();
                 entity.Property(r => r.RequestedService).HasMaxLength(255).IsRequired();
                 entity.Property(r => r.CancelReason).HasMaxLength(255);
+                entity.Property(r => r.CompletionNote).HasMaxLength(1000);
                 entity.Property(r => r.BranchId).IsRequired();
                 entity.Property(r => r.CustomerId).IsRequired();
                 entity.Property(r => r.VehicleId).IsRequired();
@@ -1012,6 +1021,7 @@ namespace AutoServe.Data
                 entity.Property(p => p.Description).HasMaxLength(255).IsRequired();
                 entity.Property(p => p.Quantity).IsRequired();
                 entity.Property(p => p.QuantityIssued).IsRequired();
+                entity.Property(p => p.QuantityUsed).IsRequired();
                 entity.Property(p => p.UnitPrice).HasPrecision(10, 2);
                 entity.Property(p => p.LineTotal).HasPrecision(10, 2);
                 entity.Property(p => p.EncodedBy).IsRequired();
@@ -1235,6 +1245,151 @@ namespace AutoServe.Data
                     .OnDelete(DeleteBehavior.Restrict);
 
                 entity.HasQueryFilter(rp => !rp.IsDeleted);
+            });
+
+            modelBuilder.Entity<Invoice>(entity =>
+            {
+                entity.ToTable("Invoices");
+                entity.HasKey(i => i.Id);
+                entity.Property(i => i.Id).ValueGeneratedOnAdd();
+                entity.Property(i => i.BranchId).IsRequired();
+                entity.Property(i => i.InvoiceNo).HasMaxLength(20).IsRequired();
+                entity.Property(i => i.RepairOrderId).IsRequired();
+                entity.Property(i => i.CustomerId).IsRequired();
+                entity.Property(i => i.IssuedBy).IsRequired();
+                entity.Property(i => i.InvoiceDate).IsRequired();
+                entity.Property(i => i.DueDate).IsRequired(false);
+                entity.Property(i => i.BillingType).IsRequired();
+                entity.Property(i => i.PartsSubtotal).HasPrecision(10, 2).IsRequired();
+                entity.Property(i => i.LaborSubtotal).HasPrecision(10, 2).IsRequired();
+                entity.Property(i => i.VatRate).HasPrecision(5, 2).IsRequired();
+                entity.Property(i => i.VatAmount).HasPrecision(10, 2).IsRequired();
+                entity.Property(i => i.TotalAmount).HasPrecision(10, 2).IsRequired();
+                entity.Property(i => i.AmountPaid).HasPrecision(10, 2).IsRequired();
+                entity.Property(i => i.Balance).HasPrecision(10, 2).IsRequired();
+                entity.Property(i => i.PaymentStatus).IsRequired();
+                entity.Property(i => i.Notes).HasMaxLength(255).IsRequired(false);
+                entity.Property(i => i.CreatedAt).IsRequired();
+                entity.Property(i => i.UpdatedAt).IsRequired();
+                entity.Property(i => i.IsDeleted).IsRequired();
+                entity.HasIndex(i => i.InvoiceNo).IsUnique();
+                entity.HasIndex(i => i.RepairOrderId).IsUnique();
+                entity.HasOne(i => i.Branch).WithMany().HasForeignKey(i => i.BranchId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(i => i.RepairOrder).WithMany().HasForeignKey(i => i.RepairOrderId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(i => i.Customer).WithMany().HasForeignKey(i => i.CustomerId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(i => i.IssuedByUser).WithMany().HasForeignKey(i => i.IssuedBy).OnDelete(DeleteBehavior.Restrict);
+                entity.HasQueryFilter(i => !i.IsDeleted);
+            });
+
+            modelBuilder.Entity<InvoiceItem>(entity =>
+            {
+                entity.ToTable("InvoiceItems");
+                entity.HasKey(i => i.Id);
+                entity.Property(i => i.Id).ValueGeneratedOnAdd();
+                entity.Property(i => i.InvoiceId).IsRequired();
+                entity.Property(i => i.ItemType).HasMaxLength(10).IsRequired();
+                entity.Property(i => i.RepairOrderLaborId).IsRequired(false);
+                entity.Property(i => i.RepairOrderPartId).IsRequired(false);
+                entity.Property(i => i.Description).HasMaxLength(255).IsRequired();
+                entity.Property(i => i.Quantity).HasPrecision(7, 2).IsRequired();
+                entity.Property(i => i.UnitPrice).HasPrecision(10, 2).IsRequired();
+                entity.Property(i => i.LineTotal).HasPrecision(10, 2).IsRequired();
+                entity.Property(i => i.CreatedAt).IsRequired();
+                entity.Property(i => i.UpdatedAt).IsRequired();
+                entity.Property(i => i.IsDeleted).IsRequired();
+                entity.HasOne(i => i.Invoice).WithMany(i => i.Items).HasForeignKey(i => i.InvoiceId).OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(i => i.RepairOrderLabor).WithMany().HasForeignKey(i => i.RepairOrderLaborId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(i => i.RepairOrderPart).WithMany().HasForeignKey(i => i.RepairOrderPartId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasQueryFilter(i => !i.IsDeleted);
+            });
+
+            modelBuilder.Entity<Payment>(entity =>
+            {
+                entity.ToTable("Payments");
+                entity.HasKey(p => p.Id);
+                entity.Property(p => p.Id).ValueGeneratedOnAdd();
+                entity.Property(p => p.PaymentNo).HasMaxLength(20).IsRequired();
+                entity.Property(p => p.InvoiceId).IsRequired();
+                entity.Property(p => p.Amount).HasPrecision(10, 2).IsRequired();
+                entity.Property(p => p.PaymentMethod).IsRequired();
+                entity.Property(p => p.ReferenceNumber).HasMaxLength(50).IsRequired(false);
+                entity.Property(p => p.PaidBy).HasMaxLength(70).IsRequired(false);
+                entity.Property(p => p.ReceivedBy).IsRequired();
+                entity.Property(p => p.PaidAt).IsRequired();
+                entity.Property(p => p.Status).IsRequired();
+                entity.Property(p => p.Remarks).HasMaxLength(255).IsRequired(false);
+                entity.Property(p => p.CreatedAt).IsRequired();
+                entity.Property(p => p.UpdatedAt).IsRequired();
+                entity.Property(p => p.IsDeleted).IsRequired();
+                entity.HasIndex(p => p.PaymentNo).IsUnique();
+                entity.HasOne(p => p.Invoice).WithMany(i => i.Payments).HasForeignKey(p => p.InvoiceId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(p => p.ReceivedByUser).WithMany().HasForeignKey(p => p.ReceivedBy).OnDelete(DeleteBehavior.Restrict);
+                entity.HasQueryFilter(p => !p.IsDeleted);
+            });
+
+            modelBuilder.Entity<RefundVoid>(entity =>
+            {
+                entity.ToTable("RefundsVoids");
+                entity.HasKey(r => r.Id);
+                entity.Property(r => r.Id).ValueGeneratedOnAdd();
+                entity.Property(r => r.ActionType).IsRequired();
+                entity.Property(r => r.RecordType).IsRequired();
+                entity.Property(r => r.RecordId).IsRequired();
+                entity.Property(r => r.Amount).HasPrecision(10, 2).IsRequired();
+                entity.Property(r => r.Reason).HasMaxLength(255).IsRequired();
+                entity.Property(r => r.RequestedBy).IsRequired();
+                entity.Property(r => r.ApprovalRequestId).IsRequired(false);
+                entity.Property(r => r.CreatedAt).IsRequired();
+                entity.HasOne(r => r.RequestedByUser).WithMany().HasForeignKey(r => r.RequestedBy).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(r => r.ApprovalRequest).WithMany().HasForeignKey(r => r.ApprovalRequestId).OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<PosTransaction>(entity =>
+            {
+                entity.ToTable("PosTransactions");
+                entity.HasKey(p => p.Id);
+                entity.Property(p => p.Id).ValueGeneratedOnAdd();
+                entity.Property(p => p.BranchId).IsRequired();
+                entity.Property(p => p.PosNumber).HasMaxLength(20).IsRequired();
+                entity.Property(p => p.CustomerId).IsRequired(false);
+                entity.Property(p => p.CashierId).IsRequired();
+                entity.Property(p => p.Subtotal).HasPrecision(10, 2).IsRequired();
+                entity.Property(p => p.VatRate).HasPrecision(5, 2).IsRequired();
+                entity.Property(p => p.VatAmount).HasPrecision(10, 2).IsRequired();
+                entity.Property(p => p.TotalAmount).HasPrecision(10, 2).IsRequired();
+                entity.Property(p => p.PaymentMethod).IsRequired();
+                entity.Property(p => p.ReferenceNumber).HasMaxLength(50).IsRequired(false);
+                entity.Property(p => p.AmountTendered).HasPrecision(10, 2).IsRequired();
+                entity.Property(p => p.ChangeAmount).HasPrecision(10, 2).IsRequired();
+                entity.Property(p => p.Status).IsRequired();
+                entity.Property(p => p.CreatedAt).IsRequired();
+                entity.Property(p => p.UpdatedAt).IsRequired();
+                entity.Property(p => p.IsDeleted).IsRequired();
+                entity.HasIndex(p => p.PosNumber).IsUnique();
+                entity.HasOne(p => p.Branch).WithMany().HasForeignKey(p => p.BranchId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(p => p.Customer).WithMany().HasForeignKey(p => p.CustomerId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(p => p.Cashier).WithMany().HasForeignKey(p => p.CashierId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasQueryFilter(p => !p.IsDeleted);
+            });
+
+            modelBuilder.Entity<PosTransactionItem>(entity =>
+            {
+                entity.ToTable("PosTransactionItems");
+                entity.HasKey(p => p.Id);
+                entity.Property(p => p.Id).ValueGeneratedOnAdd();
+                entity.Property(p => p.PosTransactionId).IsRequired();
+                entity.Property(p => p.PartId).IsRequired();
+                entity.Property(p => p.Quantity).IsRequired();
+                entity.Property(p => p.UnitPrice).HasPrecision(10, 2).IsRequired();
+                entity.Property(p => p.LineTotal).HasPrecision(10, 2).IsRequired();
+                entity.Property(p => p.StockMovementId).IsRequired();
+                entity.Property(p => p.CreatedAt).IsRequired();
+                entity.Property(p => p.UpdatedAt).IsRequired();
+                entity.Property(p => p.IsDeleted).IsRequired();
+                entity.HasOne(p => p.PosTransaction).WithMany(p => p.Items).HasForeignKey(p => p.PosTransactionId).OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(p => p.Part).WithMany().HasForeignKey(p => p.PartId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(p => p.StockMovement).WithMany().HasForeignKey(p => p.StockMovementId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasQueryFilter(p => !p.IsDeleted);
             });
 
             

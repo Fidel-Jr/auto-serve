@@ -5,6 +5,7 @@ using AutoServe.Entities.Part;
 using AutoServe.Services.Auth;
 using AutoServe.Services.RepairOrders;
 using Microsoft.EntityFrameworkCore;
+using Permissions = AutoServe.Services.Auth.Permissions;
 
 namespace AutoServe.Services.Parts;
 
@@ -62,6 +63,17 @@ public interface IStockService
     Task<StockPostingResult> PostAsync(
         AppDbContext dbContext,
         StockMovementRequest request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Posts a movement inside an existing context and transaction without the
+    /// branch threshold check. Used for stock that was already approved, such as
+    /// receiving an approved purchase order.
+    /// </summary>
+    Task<StockPostingResult> PostWithoutApprovalAsync(
+        AppDbContext dbContext,
+        StockMovementRequest request,
+        int? approvedBy = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -159,6 +171,24 @@ public sealed class StockService : IStockService
             RequireUserId(),
             approvedBy: null,
             bypassApproval: false,
+            cancellationToken);
+    }
+
+    public async Task<StockPostingResult> PostWithoutApprovalAsync(
+        AppDbContext dbContext,
+        StockMovementRequest request,
+        int? approvedBy = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        ArgumentNullException.ThrowIfNull(request);
+
+        return await PostInternalAsync(
+            dbContext,
+            request,
+            RequireUserId(),
+            approvedBy,
+            bypassApproval: true,
             cancellationToken);
     }
 
@@ -568,5 +598,7 @@ public sealed class StockService : IStockService
             throw new UnauthorizedAccessException(
                 "Only the Owner or an Administrator can decide stock adjustment requests.");
         }
+
+        _currentUser.EnsurePermission(Permissions.ApprovalsApproveStockAdjustment);
     }
 }

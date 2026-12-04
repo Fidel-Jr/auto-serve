@@ -1,29 +1,30 @@
-@page "/purchase-orders/new"
+﻿@page "/purchase-orders/new"
 @attribute [Authorize(Policy = Permissions.PartsRequestPurchaseOrder)]
 @using AutoServe.Services.Parts
-@inject IPurchaseRequestPreviewService PurchasePreview
+@inject IPurchaseOrderService PurchaseOrders
+@inject NavigationManager Navigation
 
 <div class="pon-page">
     <nav class="pon-breadcrumb" aria-label="Breadcrumb">
-        <a href="/parts-to-issue">
+        <a href="/purchase-orders">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15"
                  fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
                  stroke-linejoin="round" aria-hidden="true">
                 <path d="M19 12H5M11 18l-6-6 6-6" />
             </svg>
-            Back to parts to issue
+            Back to purchase orders
         </a>
     </nav>
 
     <header class="pon-header">
         <div>
-            <h1 class="pon-title">Purchase request</h1>
+            <h1 class="pon-title">New purchase request</h1>
             <p class="pon-subtitle">
-                @if (preview is not null)
+                @if (form is not null)
                 {
-                    <span class="pon-branch-chip">@preview.BranchName (@preview.BranchCode)</span>
+                    <span class="pon-branch-chip">@form.BranchName (@form.BranchCode)</span>
                 }
-                Review the part and suggested quantity before the purchase flow is built.
+                Request parts from a supplier. The Owner or Admin must approve it before ordering.
             </p>
         </div>
     </header>
@@ -37,140 +38,172 @@
     {
         <div class="pon-card pon-state" role="status">
             <span class="pon-spinner" aria-hidden="true"></span>
-            <span>Loading purchase request details...</span>
+            <span>Loading purchase request form...</span>
         </div>
     }
-    else if (preview is null)
+    else if (form is null)
     {
         <section class="pon-card pon-state pon-notfound">
-            <h2 class="pon-card-title">Part not found</h2>
-            <p class="pon-help">
-                The part is missing from the link or is no longer in the catalog.
-            </p>
+            <h2 class="pon-card-title">Form unavailable</h2>
+            <p class="pon-help">The purchase request form could not be loaded.</p>
             <div class="pon-actions">
-                <a class="pon-btn pon-btn-primary" href="/parts-to-issue">Back to parts to issue</a>
-                <a class="pon-btn pon-btn-secondary" href="/parts">Open parts catalog</a>
+                <a class="pon-btn pon-btn-secondary" href="/purchase-orders">Back to purchase orders</a>
             </div>
         </section>
     }
     else
     {
-        <div class="pon-note" role="note">
-            Purchase requests are built in Task 5.
-        </div>
-
         <div class="pon-layout">
             <div class="pon-main">
                 <section class="pon-card">
-                    <div class="pon-card-header">
-                        <div>
-                            <h2 class="pon-card-title">Part</h2>
-                            <p class="pon-part-name">@preview.Part.Name</p>
-                            <p class="pon-part-meta">
-                                @preview.Part.PartNo
-                                @if (!string.IsNullOrWhiteSpace(preview.Part.Brand))
+                    <h2 class="pon-card-title">Part and supplier</h2>
+
+                    <div class="pon-form-grid">
+                        <div class="pon-field">
+                            <label class="pon-label" for="requestSupplier">Supplier</label>
+                            <select id="requestSupplier" class="pon-input pon-select"
+                                    @bind="selectedSupplierId">
+                                <option value="0">Choose a supplier</option>
+                                @foreach (var supplier in form.Suppliers)
                                 {
-                                    <span> &middot; @preview.Part.Brand</span>
+                                    <option value="@supplier.Id">@supplier.Name</option>
                                 }
-                            </p>
+                            </select>
+                            @if (form.Suppliers.Count == 0)
+                            {
+                                <p class="pon-help pon-help-warn">
+                                    No active suppliers. Add a supplier first.
+                                </p>
+                            }
                         </div>
-                        <span class="pon-stock-badge pon-stock-@StockClass">@StockLabel</span>
+
+                        <div class="pon-field">
+                            <label class="pon-label" for="requestPart">Part</label>
+                            <select id="requestPart" class="pon-input pon-select"
+                                    @bind="selectedPartId" @bind:after="OnPartChanged">
+                                <option value="0">Choose a part</option>
+                                @foreach (var partOption in form.Parts)
+                                {
+                                    <option value="@partOption.Id">
+                                        @partOption.PartNo - @partOption.Name (on hand: @partOption.QuantityOnHand)
+                                    </option>
+                                }
+                            </select>
+                        </div>
                     </div>
 
-                    <dl class="pon-grid">
-                        <div>
-                            <dt>Part number</dt>
-                            <dd>@preview.Part.PartNo</dd>
-                        </div>
-                        <div>
-                            <dt>Category</dt>
-                            <dd>@preview.Part.CategoryName</dd>
-                        </div>
-                        <div>
-                            <dt>Unit</dt>
-                            <dd>@preview.Part.Unit</dd>
-                        </div>
-                        <div>
-                            <dt>Branch stock</dt>
-                            <dd>@preview.Part.BranchStock</dd>
-                        </div>
-                        <div>
-                            <dt>Reorder level</dt>
-                            <dd>@preview.Part.ReorderLevel</dd>
-                        </div>
-                        <div>
-                            <dt>Preferred supplier</dt>
-                            <dd>@(string.IsNullOrWhiteSpace(preview.Part.PreferredSupplierName)
-                                ? "No preferred supplier"
-                                : preview.Part.PreferredSupplierName)</dd>
-                        </div>
-                    </dl>
+                    <div class="pon-field">
+                        <label class="pon-label" for="requestLine">Link to repair order (optional)</label>
+                        <select id="requestLine" class="pon-input pon-select"
+                                @bind="selectedLineId" @bind:after="OnLineChanged">
+                            <option value="0">Not linked to a repair order</option>
+                            @foreach (var roLine in form.RepairOrderLines)
+                            {
+                                <option value="@roLine.RepairOrderPartId">
+                                    @roLine.RoNumber - @roLine.VehiclePlate - @roLine.Description
+                                    (remaining: @roLine.QuantityRemaining)
+                                </option>
+                            }
+                        </select>
+                        <p class="pon-help">
+                            Linking an RO line lets receiving mark that line as "Parts arrived".
+                        </p>
+                    </div>
 
-                    @if (!string.IsNullOrWhiteSpace(preview.Part.Description))
+                    @if (SelectedLine is { } selectedLine)
                     {
-                        <p class="pon-description">@preview.Part.Description</p>
-                    }
-                </section>
-
-                @if (RepairOrderPartId is > 0)
-                {
-                    <section class="pon-card">
-                        <h2 class="pon-card-title">Linked repair order</h2>
-
-                        @if (preview.Line is { } line)
-                        {
-                            <div class="pon-ro-head">
-                                <div>
-                                    <a class="pon-ro-link" href="@($"/repair-orders/{line.RepairOrderId}")">
-                                        @line.RoNumber
-                                    </a>
-                                    <p class="pon-part-meta">
-                                        @line.CustomerName &middot; @line.VehiclePlate
-                                    </p>
-                                </div>
+                        <div class="pon-ro-card">
+                            <div>
+                                <a class="pon-ro-link" href="@($"/repair-orders/{selectedLine.RepairOrderId}")">
+                                    @selectedLine.RoNumber
+                                </a>
+                                <p class="pon-part-meta">@selectedLine.CustomerName - @selectedLine.VehiclePlate</p>
                             </div>
-
                             <dl class="pon-grid pon-grid-3">
                                 <div>
                                     <dt>Quantity needed</dt>
-                                    <dd>@line.QuantityNeeded</dd>
+                                    <dd>@selectedLine.QuantityNeeded</dd>
                                 </div>
                                 <div>
                                     <dt>Already issued</dt>
-                                    <dd>@line.QuantityIssued</dd>
+                                    <dd>@selectedLine.QuantityIssued</dd>
                                 </div>
                                 <div>
                                     <dt>Remaining</dt>
-                                    <dd>@line.QuantityRemaining</dd>
+                                    <dd>@selectedLine.QuantityRemaining</dd>
                                 </div>
                             </dl>
-                        }
-                        else
-                        {
-                            <p class="pon-warn">
-                                The linked repair-order line was not found in your branch.
-                            </p>
-                        }
-                    </section>
-                }
+                        </div>
+                    }
+                </section>
+
+                <section class="pon-card">
+                    <h2 class="pon-card-title">Order details</h2>
+
+                    <div class="pon-form-grid pon-form-grid-3">
+                        <div class="pon-field">
+                            <label class="pon-label" for="requestQuantity">Quantity</label>
+                            <input id="requestQuantity" class="pon-input" type="number" min="1"
+                                   @bind="quantity" />
+                        </div>
+
+                        <div class="pon-field">
+                            <label class="pon-label" for="requestUnitCost">Unit cost</label>
+                            <input id="requestUnitCost" class="pon-input" type="number" min="0" step="0.01"
+                                   @bind="unitCost" />
+                        </div>
+
+                        <div class="pon-field">
+                            <label class="pon-label" for="requestExpected">Expected date (optional)</label>
+                            <input id="requestExpected" class="pon-input" type="date"
+                                   @bind="expectedDate" />
+                        </div>
+                    </div>
+
+                    <div class="pon-field">
+                        <label class="pon-label" for="requestNotes">Notes (optional)</label>
+                        <textarea id="requestNotes" class="pon-input pon-textarea" rows="3"
+                                  maxlength="255" placeholder="Why is this part needed?"
+                                  @bind="notes"></textarea>
+                    </div>
+                </section>
             </div>
 
             <aside class="pon-side">
                 <section class="pon-card pon-suggested-card">
-                    <p class="pon-eyebrow">Suggested quantity</p>
-                    <strong class="pon-suggested">@preview.SuggestedQuantity</strong>
-                    <p class="pon-help">
-                        Shortfall is needed minus issued minus branch stock, with a minimum of 1.
-                    </p>
+                    <p class="pon-eyebrow">Request total</p>
+                    <strong class="pon-suggested">@Peso(TotalCost)</strong>
+                    <p class="pon-help">@quantity × @Peso(unitCost) per unit</p>
                 </section>
 
+                @if (SelectedPart is { } selectedPart)
+                {
+                    <section class="pon-card">
+                        <h2 class="pon-card-title">Part</h2>
+                        <p class="pon-part-name">@selectedPart.Name</p>
+                        <p class="pon-part-meta">@selectedPart.PartNo - @selectedPart.Unit</p>
+                        <dl class="pon-grid pon-grid-2">
+                            <div>
+                                <dt>Branch stock</dt>
+                                <dd>@selectedPart.QuantityOnHand</dd>
+                            </div>
+                            <div>
+                                <dt>Cost price</dt>
+                                <dd>@Peso(selectedPart.CostPrice)</dd>
+                            </div>
+                        </dl>
+                    </section>
+                }
+
                 <section class="pon-card">
-                    <h2 class="pon-card-title">Preferred supplier</h2>
-                    <p class="pon-supplier">
-                        @(string.IsNullOrWhiteSpace(preview.Part.PreferredSupplierName)
-                            ? "No preferred supplier is set for this part."
-                            : preview.Part.PreferredSupplierName)
-                    </p>
+                    <div class="pon-submit-actions">
+                        <a class="pon-btn pon-btn-secondary" href="/purchase-orders">Cancel</a>
+                        <button type="button" class="pon-btn pon-btn-primary"
+                                disabled="@(!CanSubmit)" @onclick="SubmitAsync">
+                            @(isSaving ? "Submitting..." : "Submit request")
+                        </button>
+                    </div>
+                    <p class="pon-help">After submitting, the request waits for Owner/Admin approval.</p>
                 </section>
             </aside>
         </div>
@@ -187,51 +220,176 @@
     [SupplyParameterFromQuery(Name = "quantity")]
     public int? NeededQuantity { get; set; }
 
-    private AutoServe.Services.Parts.PurchaseRequestPreview? preview;
+    private PurchaseOrderFormContext? form;
     private bool isLoading = true;
+    private bool isSaving;
     private string? errorMessage;
 
-    private string StockClass => preview is null
-        ? "out"
-        : preview.Part.BranchStock <= 0
-            ? "out"
-            : preview.Part.BranchStock <= preview.Part.ReorderLevel
-                ? "low"
-                : "in";
+    private int selectedSupplierId;
+    private int selectedPartId;
+    private int selectedLineId;
+    private int quantity = 1;
+    private decimal unitCost;
+    private DateTime? expectedDate;
+    private string notes = string.Empty;
 
-    private string StockLabel => StockClass switch
-    {
-        "out" => "Out of stock",
-        "low" => "Low stock",
-        _ => "In stock"
-    };
+    private PurchaseOrderPartOption? SelectedPart =>
+        form?.Parts.FirstOrDefault(part => part.Id == selectedPartId);
+
+    private PurchaseOrderRepairOrderLineOption? SelectedLine =>
+        form?.RepairOrderLines.FirstOrDefault(line => line.RepairOrderPartId == selectedLineId);
+
+    private decimal TotalCost => quantity > 0 && unitCost > 0 ? quantity * unitCost : 0m;
+
+    private bool CanSubmit =>
+        !isSaving &&
+        form is not null &&
+        selectedSupplierId > 0 &&
+        selectedPartId > 0 &&
+        quantity > 0 &&
+        unitCost >= 0;
 
     protected override async Task OnParametersSetAsync()
     {
         isLoading = true;
         errorMessage = null;
-        preview = null;
 
         try
         {
-            if (PartId is > 0)
-            {
-                preview = await PurchasePreview.GetAsync(
-                    PartId.Value,
-                    RepairOrderPartId,
-                    NeededQuantity);
-            }
+            form = await PurchaseOrders.GetFormContextAsync();
+            ApplyInitialSelection();
         }
         catch (Exception exception)
         {
             System.Diagnostics.Debug.WriteLine(exception);
             errorMessage = exception is UnauthorizedAccessException
                 ? exception.Message
-                : "The purchase request details could not be loaded. Please try again.";
+                : "The purchase request form could not be loaded. Please try again.";
         }
         finally
         {
             isLoading = false;
         }
     }
+
+    private void ApplyInitialSelection()
+    {
+        if (form is null)
+        {
+            return;
+        }
+
+        if (RepairOrderPartId is > 0)
+        {
+            selectedLineId = RepairOrderPartId.Value;
+        }
+
+        if (PartId is > 0)
+        {
+            selectedPartId = PartId.Value;
+        }
+
+        OnLineChanged();
+        OnPartChanged();
+
+        if (selectedLineId > 0 && SelectedLine is { } line)
+        {
+            if (selectedPartId <= 0)
+            {
+                selectedPartId = line.PartId;
+            }
+
+            if (NeededQuantity is > 0)
+            {
+                quantity = NeededQuantity.Value;
+            }
+            else
+            {
+                quantity = Math.Max(1, line.QuantityRemaining);
+            }
+        }
+        else if (NeededQuantity is > 0)
+        {
+            quantity = NeededQuantity.Value;
+        }
+
+        if (selectedSupplierId <= 0 && SelectedPart?.SupplierId is int supplierId)
+        {
+            selectedSupplierId = supplierId;
+        }
+
+        if (selectedSupplierId <= 0 && form.Suppliers.Count > 0)
+        {
+            selectedSupplierId = form.Suppliers[0].Id;
+        }
+
+        if (unitCost <= 0 && SelectedPart is { } part)
+        {
+            unitCost = part.CostPrice;
+        }
+    }
+
+    private void OnLineChanged()
+    {
+        if (SelectedLine is not { } line)
+        {
+            return;
+        }
+
+        selectedPartId = line.PartId;
+        quantity = Math.Max(1, line.QuantityRemaining);
+        OnPartChanged();
+    }
+
+    private void OnPartChanged()
+    {
+        if (SelectedPart is not { } part)
+        {
+            return;
+        }
+
+        unitCost = part.CostPrice;
+
+        if (part.SupplierId is int supplierId &&
+            form?.Suppliers.Any(supplier => supplier.Id == supplierId) == true)
+        {
+            selectedSupplierId = supplierId;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (!CanSubmit || isSaving)
+        {
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = null;
+
+        try
+        {
+            var id = await PurchaseOrders.CreateAsync(new PurchaseOrderCreateRequest(
+                selectedSupplierId,
+                selectedPartId,
+                selectedLineId > 0 ? selectedLineId : null,
+                quantity,
+                unitCost,
+                expectedDate,
+                notes));
+
+            Navigation.NavigateTo($"/purchase-orders/{id}");
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private static string Peso(decimal value) => $"\u20B1{value:N2}";
 }
