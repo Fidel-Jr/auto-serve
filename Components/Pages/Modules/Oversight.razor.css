@@ -1,0 +1,422 @@
+.ov-page {
+    max-width: 1480px;
+}
+
+.ov-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+}
+
+.ov-title {
+    margin: 0 0 0.35rem;
+    font-size: clamp(1.6rem, 2vw, 2rem);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--as-navy, #0d2b45);
+}
+
+.ov-subtitle {
+    margin: 0;
+    font-size: 0.94rem;
+    color: #5b6b7c;
+    max-width: 780px;
+}
+
+.ov-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+}
+
+.ov-stat {
+    padding: 1.1rem 1.3rem;
+    border: 1px solid var(--as-border, #e3e8ef);
+    border-radius: 12px;
+    background-color: #fff;
+    box-shadow: 0 1px 2px rgba(16, 42, 67, 0.04);
+}
+
+.ov-stat-label {
+    display: block;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #5b6b7c;
+}
+
+.ov-stat-value {
+    display: block;
+    margin-top: 0.25rem;
+    font-size: 1.6rem;
+    font-weight: 700;
+    color: var(--as-navy, #0d2b45);
+    font-variant-numeric: tabular-nums;
+}
+
+.ov-warn {
+    color: var(--as-orange, #d9550f);
+}
+
+.ov-stat-note {
+    display: block;
+    margin-top: 0.28rem;
+    font-size: 0.78rem;
+    color: #627d98;
+}
+
+.ov-alert {
+    margin: 0 1.25rem 1rem;
+    padding: 0.85rem 1rem;
+    border-radius: 10px;
+    font-size: 0.92rem;
+}
+
+.ov-alert-error {
+    border: 1px solid #f1b8b3;
+    background-color: #fdf2f1;
+    color: #9c2b23;
+}
+
+.ov-card {
+    border: 1px solid var(--as-border, #e3e8ef);
+    border-radius: 12px;
+    background-color: #fff;
+    box-shadow: 0 1px 2px rgba(16, 42, 67, 0.04);
+    overflow: hidden;
+}
+
+.ov-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.9rem;
+    padding: 1.15rem 1.25rem;
+    border-bottom: 1px solid #eef2f6;
+}
+
+.ov-filter {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 150px;
+}
+
+.ov-filter-search {
+    flex: 1 1 240px;
+}
+
+.ov-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #334e68;
+}
+
+.ov-search {
+    position: relative;
+}
+
+.ov-search-icon {
+    position: absolute;
+    left: 0.8rem;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 16px;
+    height: 16px;
+    color: #829ab1;
+    pointer-events: none;
+}
+
+.ov-input {
+    width: 100%;
+    min-height: 2.6rem;
+    padding: 0.48rem 0.75rem;
+    border: 1px solid #d5dbe3;
+    border-radius: 8px;
+    background-color: #fff;
+    font-family: inherit;
+    font-size: 0.9rem;
+    color: #102a43;
+}
+
+.ov-search-input {
+    padding-left: 2.35rem;
+}
+
+.ov-input:focus {
+    outline: none;
+    border-color: var(--as-navy, #0d2b45);
+    box-shadow: 0 0 0 3px rgba(13, 43, 69, 0.08);
+}
+
+.ov-check {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: auto;
+    min-height: 2.6rem;
+    padding: 0 0.75rem;
+    border: 1px solid #d5dbe3;
+    border-radius: 8px;
+    background-color: #fafcfe;
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: #243b53;
+    cursor: pointer;
+}
+
+.ov-check input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--as-orange, #d9550f);
+    cursor: pointer;
+}
+
+.ov-table-scroll {
+    overflow-x: auto;
+}
+
+.ov-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+}
+
+.ov-table th {
+    padding: 0.85rem 1.1rem;
+    border-bottom: 1px solid #e3e8ef;
+    background-color: #f8fafc;
+    text-align: left;
+    font-size: 0.76rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #5b6b7c;
+    white-space: nowrap;
+}
+
+.ov-table td {
+    padding: 0.9rem 1.1rem;
+    border-bottom: 1px solid #eef2f6;
+    vertical-align: top;
+    color: #102a43;
+}
+
+.ov-table tbody tr:hover {
+    background-color: #fafcfe;
+}
+
+.ov-num-col,
+.ov-num {
+    text-align: right !important;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.ov-date {
+    white-space: nowrap;
+    font-size: 0.85rem;
+    color: #486581;
+}
+
+.ov-type-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.3rem;
+}
+
+.ov-type {
+    display: inline-block;
+    padding: 0.22rem 0.58rem;
+    border-radius: 6px;
+    background-color: #eef2f6;
+    color: #243b53;
+    font-size: 0.78rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.ov-type-5,
+.ov-type-6 {
+    background-color: #fdf2f1;
+    color: #9c2b23;
+}
+
+.ov-type-2,
+.ov-type-3 {
+    background-color: #edf2f7;
+    color: #0d2b45;
+}
+
+.ov-badge {
+    display: inline-block;
+    padding: 0.16rem 0.52rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+.ov-badge-self {
+    background-color: #fff4e6;
+    color: #b44b0e;
+}
+
+.ov-reference {
+    display: flex;
+    flex-direction: column;
+    gap: 0.18rem;
+    min-width: 220px;
+}
+
+.ov-ref-link {
+    font-weight: 700;
+    color: var(--as-navy, #0d2b45);
+    text-decoration: none;
+    width: fit-content;
+}
+
+.ov-ref-link:hover {
+    color: var(--as-orange, #d9550f);
+    text-decoration: underline;
+}
+
+.ov-summary {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #334e68;
+}
+
+.ov-reason {
+    font-size: 0.84rem;
+    color: #5b6b7c;
+}
+
+.ov-branch {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    white-space: nowrap;
+}
+
+.ov-branch strong {
+    font-size: 0.84rem;
+    color: var(--as-navy, #0d2b45);
+}
+
+.ov-branch span {
+    font-size: 0.78rem;
+    color: #627d98;
+}
+
+.ov-user {
+    font-size: 0.86rem;
+    color: #243b53;
+}
+
+.ov-decision-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 150px;
+}
+
+.ov-status {
+    display: inline-block;
+    width: fit-content;
+    padding: 0.18rem 0.58rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+.ov-status-1 {
+    background-color: #fff4e6;
+    color: #b44b0e;
+}
+
+.ov-status-2 {
+    background-color: #e7f6ec;
+    color: #1c6b3a;
+}
+
+.ov-status-3 {
+    background-color: #fdf2f1;
+    color: #9c2b23;
+}
+
+.ov-decided-by {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #243b53;
+}
+
+.ov-decided-at {
+    font-size: 0.76rem;
+    color: #627d98;
+}
+
+.ov-remarks {
+    margin-top: 0.15rem;
+    font-size: 0.78rem;
+    font-style: italic;
+    color: #486581;
+}
+
+.ov-empty {
+    padding: 2.5rem 1rem !important;
+    text-align: center;
+    color: #627d98;
+}
+
+.ov-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.9rem 1.25rem;
+    background-color: #fafcfe;
+    font-size: 0.85rem;
+    color: #5b6b7c;
+}
+
+.ov-pager {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.ov-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.2rem;
+    padding: 0 0.85rem;
+    border: 1px solid #d5dbe3;
+    border-radius: 8px;
+    background-color: #fff;
+    font-family: inherit;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: #243b53;
+    cursor: pointer;
+}
+
+.ov-btn:hover:not(:disabled) {
+    border-color: #b8c4d1;
+    background-color: #f7f9fc;
+}
+
+.ov-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+@media (max-width: 720px) {
+    .ov-footer {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+}

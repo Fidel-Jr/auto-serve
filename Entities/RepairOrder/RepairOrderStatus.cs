@@ -12,7 +12,8 @@ public enum RepairOrderStatus
     AwaitingEstimate = 8,
     Approved = 9,
     OnHold = 10,
-    Declined = 11
+    Declined = 11,
+    Invoiced = 12
 }
 
 public static class RepairOrderStatusExtensions
@@ -32,6 +33,7 @@ public static class RepairOrderStatusExtensions
                 RepairOrderStatus.Approved => "Approved",
                 RepairOrderStatus.OnHold => "On Hold",
                 RepairOrderStatus.Declined => "Declined",
+                RepairOrderStatus.Invoiced => "Invoiced",
                 _ => "Unknown"
             }
             : "Unknown";
@@ -39,7 +41,8 @@ public static class RepairOrderStatusExtensions
     public static bool IsClosed(this int status) =>
         (RepairOrderStatus)status is RepairOrderStatus.Declined
             or RepairOrderStatus.Cancelled
-            or RepairOrderStatus.Completed;
+            or RepairOrderStatus.Completed
+            or RepairOrderStatus.Invoiced;
 
     public static bool IsOpen(this int status) => !status.IsClosed();
 

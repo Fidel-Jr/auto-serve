@@ -15,6 +15,11 @@ public static class Permissions
     public const string CustomersView = "Customers.View";
     public const string CustomersCreate = "Customers.Create";
     public const string CustomersEdit = "Customers.Edit";
+    public const string CustomersEnableAccount = "Customers.EnableAccount";
+
+    // Company accounts (on-account billing)
+    public const string CompanyAccountsView = "CompanyAccounts.View";
+    public const string CompanyAccountsManage = "CompanyAccounts.Manage";
 
     // Vehicles
     public const string VehiclesView = "Vehicles.View";
@@ -85,6 +90,10 @@ public static class Permissions
     public const string ApprovalsApproveStockAdjustment = "Approvals.ApproveStockAdjustment";
     public const string ApprovalsApprovePurchaseOrder = "Approvals.ApprovePurchaseOrder";
 
+    // Point of sale
+    public const string PosSale = "POS.Sale";
+    public const string PosView = "POS.View";
+
     // Branches
     public const string BranchesView = "Branches.View";
     public const string BranchesCreate = "Branches.Create";
@@ -103,16 +112,21 @@ public static class Permissions
     public const string RolesCreate = "Roles.Create";
     public const string RolesEdit = "Roles.Edit";
 
+    // Owner/Admin oversight (read-only exception review across branches)
+    public const string OversightView = "Oversight.View";
+
     // Reports, audit log, dashboard
     public const string ReportsView = "Reports.View";
     public const string ReportsExport = "Reports.Export";
     public const string AuditLogView = "AuditLog.View";
     public const string DashboardView = "Dashboard.View";
+    public const string CashDeskView = "CashDesk.View";
 
     public static readonly IReadOnlyList<string> All = new[]
     {
         CheckInView, CheckInCreate,
-        CustomersView, CustomersCreate, CustomersEdit,
+        CustomersView, CustomersCreate, CustomersEdit, CustomersEnableAccount,
+        CompanyAccountsView, CompanyAccountsManage,
         VehiclesView, VehiclesCreate, VehiclesEdit,
         TechnicianProfilesView, TechnicianProfilesCreate, TechnicianProfilesEdit,
         ServicesView, ServicesCreate, ServicesEdit,
@@ -130,10 +144,12 @@ public static class Permissions
         ApprovalsView, ApprovalsApproveVoid, ApprovalsApproveRefund,
         ApprovalsApproveDiscount, ApprovalsApproveStockAdjustment,
         ApprovalsApprovePurchaseOrder,
+        PosSale, PosView,
         BranchesView, BranchesCreate, BranchesEdit, BranchesViewAll,
         UsersView, UsersCreate, UsersEdit, UsersDeactivate, UsersResetPassword,
         RolesView, RolesCreate, RolesEdit,
-        ReportsView, ReportsExport, AuditLogView, DashboardView
+        OversightView,
+        ReportsView, ReportsExport, AuditLogView, DashboardView, CashDeskView
     };
 
     private static readonly HashSet<string> Known =

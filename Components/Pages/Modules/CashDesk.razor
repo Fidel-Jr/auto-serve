@@ -1,0 +1,386 @@
+@using System.Globalization
+@using AutoServe.Services.Dashboard
+@inject ICashDeskService CashDeskService
+
+<div class="cd-page">
+    <header class="cd-header">
+        <div>
+            <h1 class="cd-title">Dashboard</h1>
+            <p class="cd-subtitle">
+                <span class="cd-branch-chip">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 9.5 12 4l9 5.5-9 5.5z" />
+                        <path d="M3 9.5V17l9 5 9-5V9.5" />
+                    </svg>
+                    @(dashboard?.BranchName ?? "—") (@(dashboard?.BranchCode ?? "—"))
+                </span>
+                <span>@DateTime.Now.ToString("dddd, MMMM d, yyyy", CultureInfo.InvariantCulture)</span>
+            </p>
+        </div>
+
+        <div class="cd-actions">
+            <a class="cd-btn cd-btn-secondary" href="/invoices">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                     fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                     stroke-linejoin="round" aria-hidden="true">
+                    <rect x="2.5" y="5" width="19" height="14" rx="2" />
+                    <path d="M2.5 10h19" />
+                    <path d="M6 15h4" />
+                </svg>
+                Record payment
+            </a>
+            <a class="cd-btn cd-btn-primary" href="/pos/sale">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                     fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                     stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" />
+                </svg>
+                New POS sale
+            </a>
+        </div>
+    </header>
+
+    @if (isLoading)
+    {
+        <div class="cd-state" role="status">
+            <span class="cd-spinner" aria-hidden="true"></span>
+            <span>Loading the cash desk...</span>
+        </div>
+    }
+    else if (dashboard is null)
+    {
+        <div class="cd-error" role="alert">
+            @(errorMessage ?? "The cash desk could not be loaded.")
+        </div>
+    }
+    else
+    {
+        <div class="cd-stats">
+            <section class="cd-stat">
+                <span class="cd-stat-label">Collected today</span>
+                <strong class="cd-stat-value">@Peso(dashboard.Collected.Total)</strong>
+                <span class="cd-stat-meta">
+                    @(dashboard.Collected.Count == 1 ? "1 payment" : $"{dashboard.Collected.Count} payments")
+                </span>
+            </section>
+            <section class="cd-stat">
+                <span class="cd-stat-label">Ready to invoice</span>
+                <strong class="cd-stat-value">@dashboard.ReadyCount</strong>
+                <span class="cd-stat-meta">Completed repair orders</span>
+            </section>
+            <section class="cd-stat">
+                <span class="cd-stat-label">Waiting to pay</span>
+                <strong class="cd-stat-value">@Peso(dashboard.WaitingBalance)</strong>
+                <span class="cd-stat-meta">
+                    @(dashboard.WaitingCount == 1 ? "1 invoice" : $"{dashboard.WaitingCount} invoices")
+                </span>
+            </section>
+            <section class="cd-stat">
+                <span class="cd-stat-label">Overdue accounts</span>
+                <strong class="cd-stat-value">@Peso(dashboard.OverdueBalance)</strong>
+                <span class="cd-stat-meta">
+                    @(dashboard.OverdueCount == 1 ? "1 past due invoice" : $"{dashboard.OverdueCount} past due invoices")
+                </span>
+            </section>
+        </div>
+
+        <div class="cd-layout">
+            <div class="cd-main">
+                <section class="cd-card">
+                    <header class="cd-card-head">
+                        <h2>Ready to invoice <span class="cd-count">@dashboard.ReadyCount</span></h2>
+                        <a class="cd-viewall" href="/invoices">View all</a>
+                    </header>
+                    @if (dashboard.ReadyOrders.Count == 0)
+                    {
+                        <p class="cd-empty">Nothing to invoice</p>
+                    }
+                    else
+                    {
+                        @foreach (var order in dashboard.ReadyOrders)
+                        {
+                            <div class="cd-row">
+                                <div class="cd-row-info">
+                                    <p class="cd-row-title">
+                                        <strong>@order.RoNumber</strong> · @order.CustomerName
+                                        @if (order.IsCompany)
+                                        {
+                                            <span class="cd-tag-company">Company</span>
+                                        }
+                                    </p>
+                                    <p class="cd-row-meta">@order.VehicleDescription</p>
+                                    <p class="cd-row-note">
+                                        @(order.CompletedAt is DateTime completed
+                                            ? $"Completed {LocalDate(completed)}"
+                                            : "Completed —")
+                                    </p>
+                                </div>
+                                <a class="cd-btn cd-btn-secondary cd-btn-sm" href="/invoices">Create invoice</a>
+                            </div>
+                        }
+                    }
+                </section>
+
+                <section class="cd-card">
+                    <header class="cd-card-head">
+                        <h2>Waiting to pay <span class="cd-count">@dashboard.WaitingCount</span></h2>
+                        <a class="cd-viewall" href="/invoices">View all</a>
+                    </header>
+                    @if (dashboard.WaitingInvoices.Count == 0)
+                    {
+                        <p class="cd-empty">No balances at the counter</p>
+                    }
+                    else
+                    {
+                        @foreach (var invoice in dashboard.WaitingInvoices)
+                        {
+                            <div class="cd-row">
+                                <div class="cd-row-info">
+                                    <p class="cd-row-title">
+                                        <a class="cd-link" href="@($"/invoices/{invoice.InvoiceId}")">@invoice.InvoiceNo</a>
+                                        · @invoice.CustomerName
+                                    </p>
+                                    <p class="cd-row-meta">
+                                        @Peso(invoice.AmountPaid) of @Peso(invoice.TotalAmount)
+                                    </p>
+                                    <p class="cd-row-note">Balance @Peso(invoice.Balance)</p>
+                                </div>
+                                <a class="cd-btn cd-btn-secondary cd-btn-sm"
+                                   href="@($"/invoices/{invoice.InvoiceId}")">Record payment</a>
+                            </div>
+                        }
+                    }
+                </section>
+
+                <section class="cd-card">
+                    <header class="cd-card-head">
+                        <h2>Company accounts to follow up <span class="cd-count">@dashboard.CompanyFollowUps.Count</span></h2>
+                        <a class="cd-viewall" href="/company-accounts">View all</a>
+                    </header>
+                    @if (dashboard.CompanyFollowUps.Count == 0)
+                    {
+                        <p class="cd-empty">No overdue accounts</p>
+                    }
+                    else
+                    {
+                        @foreach (var account in dashboard.CompanyFollowUps)
+                        {
+                            <div class="cd-row">
+                                <div class="cd-row-info">
+                                    <p class="cd-row-title">
+                                        <strong>@account.CompanyName</strong> · @account.InvoiceNo
+                                    </p>
+                                    <p class="cd-row-note">
+                                        @if (account.IsOverdue)
+                                        {
+                                            <span class="cd-overdue">Overdue @account.OverdueDays days</span>
+                                        }
+                                        else if (account.DueDate is DateOnly due)
+                                        {
+                                            <span>Due @due.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)</span>
+                                        }
+                                    </p>
+                                    <p class="cd-row-meta">Balance @Peso(account.Balance)</p>
+                                </div>
+                                <AuthorizeView Policy="@Permissions.CompanyAccountsView">
+                                    <a class="cd-btn cd-btn-secondary cd-btn-sm"
+                                       href="@($"/company-accounts/{account.CustomerId}/statement")">Statement</a>
+                                </AuthorizeView>
+                            </div>
+                        }
+                    }
+                </section>
+
+                <section class="cd-card">
+                    <header class="cd-card-head">
+                        <h2>Today's payments <span class="cd-count">@dashboard.Collected.Count</span></h2>
+                    </header>
+                    @if (dashboard.TodayPayments.Count == 0)
+                    {
+                        <p class="cd-empty">No payments yet today</p>
+                    }
+                    else
+                    {
+                        <div class="cd-table-scroll">
+                            <table class="cd-table">
+                                <thead>
+                                    <tr>
+                                        <th>Time</th>
+                                        <th>Document</th>
+                                        <th>Customer / items</th>
+                                        <th>Method</th>
+                                        <th class="cd-num">Amount</th>
+                                        <th class="cd-actions-col"></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var payment in dashboard.TodayPayments)
+                                    {
+                                        <tr>
+                                            <td class="cd-time">@LocalTime(payment.PaidAt)</td>
+                                            <td class="cd-doc">@payment.DocumentNo</td>
+                                            <td>@payment.CustomerOrItems</td>
+                                            <td>@payment.PaymentMethodText</td>
+                                            <td class="cd-num cd-amount">@Peso(payment.Amount)</td>
+                                            <td class="cd-row-actions">
+                                                <a class="cd-btn cd-btn-secondary cd-btn-sm"
+                                                   href="@payment.ReceiptHref">Receipt</a>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </section>
+            </div>
+
+            <aside class="cd-side">
+                <section class="cd-card cd-side-card">
+                    <header class="cd-side-head">
+                        <h2>Collected today by method</h2>
+                    </header>
+                    <div class="cd-bars">
+                        @foreach (var method in MethodBars(dashboard))
+                        {
+                            <div class="cd-bar-row">
+                                <div class="cd-bar-label">
+                                    <span>@method.Label</span>
+                                    <strong>@Peso(method.Amount)</strong>
+                                </div>
+                                <div class="cd-bar-track">
+                                    <span class="cd-bar-fill cd-bar-@method.Key" style="width:@(method.Percent)%"></span>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                    <div class="cd-bars-total">
+                        <span>Total collected</span>
+                        <strong>@Peso(dashboard.Collected.Total)</strong>
+                    </div>
+                    <p class="cd-cash-count">
+                        Cash to count at close
+                        <strong>@Peso(dashboard.Collected.Cash)</strong>
+                    </p>
+                </section>
+
+                <section class="cd-card cd-side-card">
+                    <header class="cd-side-head">
+                        <h2>My requests to the manager</h2>
+                    </header>
+                    @if (dashboard.MyRequests.Count == 0)
+                    {
+                        <p class="cd-empty">No pending requests</p>
+                    }
+                    else
+                    {
+                        <ul class="cd-requests">
+                            @foreach (var request in dashboard.MyRequests)
+                            {
+                                <li class="cd-request">
+                                    <div>
+                                        <p class="cd-request-title">@request.Type · @request.Reference</p>
+                                        <span class="cd-request-time">@RelativeTime(request.CreatedAt)</span>
+                                    </div>
+                                    <span class="cd-status-waiting">@request.Status</span>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </section>
+            </aside>
+        </div>
+    }
+</div>
+
+@code {
+    private CashDeskDashboard? dashboard;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    private sealed record MethodBar(string Key, string Label, decimal Amount, int Percent);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            dashboard = await CashDeskService.GetCashDeskAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "The cash desk could not be loaded. Please try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private IReadOnlyList<MethodBar> MethodBars(CashDeskDashboard value)
+    {
+        var total = value.Collected.Total;
+
+        return new[]
+        {
+            new MethodBar("cash", "Cash", value.Collected.Cash, Percent(value.Collected.Cash, total)),
+            new MethodBar("gcash", "GCash", value.Collected.GCash, Percent(value.Collected.GCash, total)),
+            new MethodBar("card", "Card", value.Collected.Card, Percent(value.Collected.Card, total))
+        };
+    }
+
+    private static int Percent(decimal amount, decimal total) =>
+        total <= 0m ? 0 : (int)Math.Round(amount * 100m / total);
+
+    private static string Peso(decimal value) =>
+        $"\u20B1{value.ToString("N2", CultureInfo.InvariantCulture)}";
+
+    private static string LocalDate(DateTime value)
+    {
+        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
+        return local.ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
+    }
+
+    private static string LocalTime(DateTime value)
+    {
+        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
+        return local.ToString("h:mm tt", CultureInfo.InvariantCulture);
+    }
+
+    private static string RelativeTime(DateTime value)
+    {
+        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
+        var delta = DateTime.Now - local;
+
+        if (delta < TimeSpan.Zero)
+        {
+            delta = TimeSpan.Zero;
+        }
+
+        if (delta.TotalMinutes < 1)
+        {
+            return "just now";
+        }
+
+        if (delta.TotalMinutes < 60)
+        {
+            var minutes = (int)delta.TotalMinutes;
+            return minutes == 1 ? "1 minute ago" : $"{minutes} minutes ago";
+        }
+
+        if (delta.TotalHours < 24)
+        {
+            var hours = (int)delta.TotalHours;
+            return hours == 1 ? "1 hour ago" : $"{hours} hours ago";
+        }
+
+        if (delta.TotalDays < 2)
+        {
+            return "yesterday";
+        }
+
+        return $"{(int)delta.TotalDays} days ago";
+    }
+}

@@ -15,6 +15,45 @@ namespace AutoServe.Data
 {
     public class AppDbContext : DbContext
     {
+        public override int SaveChanges(bool acceptAllChangesOnSuccess)
+        {
+            StampUpdatedAt();
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+
+        public override Task<int> SaveChangesAsync(
+            bool acceptAllChangesOnSuccess,
+            CancellationToken cancellationToken = default)
+        {
+            StampUpdatedAt();
+            return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+
+        private void StampUpdatedAt()
+        {
+            var now = DateTime.UtcNow;
+
+            foreach (var entry in ChangeTracker.Entries())
+            {
+                if (entry.State is not (EntityState.Added or EntityState.Modified))
+                {
+                    continue;
+                }
+
+                var updatedAt = entry.Metadata.FindProperty("UpdatedAt");
+                if (updatedAt is null || updatedAt.ClrType != typeof(DateTime))
+                {
+                    continue;
+                }
+
+                if (entry.State == EntityState.Modified ||
+                    (entry.CurrentValues[updatedAt] is DateTime dt && dt == default))
+                {
+                    entry.CurrentValues[updatedAt] = now;
+                }
+            }
+        }
+
         public DbSet<Role> Roles { get; set; }
         public DbSet<User> Users { get; set; }
         public DbSet<Permission> Permissions { get; set; }
@@ -124,7 +163,7 @@ namespace AutoServe.Data
                     .IsRequired();
 
                 entity.Property(d => d.Prefix)
-                    .HasMaxLength(10)
+                    .HasMaxLength(20)
                     .IsRequired();
 
                 entity.Property(d => d.LastNumber)
@@ -185,6 +224,15 @@ namespace AutoServe.Data
 
                 entity.Property(c => c.PaymentTerm)
                     .IsRequired();
+
+                entity.Property(c => c.AllowAccount)
+                    .IsRequired();
+
+                entity.Property(c => c.PaymentTermsDays)
+                    .IsRequired();
+
+                entity.Property(c => c.CreditLimit)
+                    .HasPrecision(12, 2);
 
                 entity.Property(c => c.Note)
                     .HasMaxLength(255);
@@ -1051,6 +1099,7 @@ namespace AutoServe.Data
                 entity.Property(a => a.Reason).HasMaxLength(255).IsRequired();
                 entity.Property(a => a.RequestedBy).IsRequired();
                 entity.Property(a => a.DecisionRemarks).HasMaxLength(255);
+                entity.Property(a => a.IsSelfApproved).IsRequired();
                 entity.Property(a => a.CreatedAt).IsRequired();
                 entity.Property(a => a.UpdatedAt).IsRequired();
                 entity.Property(a => a.IsDeleted).IsRequired();
@@ -1254,14 +1303,17 @@ namespace AutoServe.Data
                 entity.Property(i => i.Id).ValueGeneratedOnAdd();
                 entity.Property(i => i.BranchId).IsRequired();
                 entity.Property(i => i.InvoiceNo).HasMaxLength(20).IsRequired();
-                entity.Property(i => i.RepairOrderId).IsRequired();
-                entity.Property(i => i.CustomerId).IsRequired();
+                entity.Property(i => i.RepairOrderId).IsRequired(false);
+                entity.Property(i => i.CustomerId).IsRequired(false);
+                entity.Property(i => i.PosTransactionId).IsRequired(false);
                 entity.Property(i => i.IssuedBy).IsRequired();
                 entity.Property(i => i.InvoiceDate).IsRequired();
                 entity.Property(i => i.DueDate).IsRequired(false);
                 entity.Property(i => i.BillingType).IsRequired();
                 entity.Property(i => i.PartsSubtotal).HasPrecision(10, 2).IsRequired();
                 entity.Property(i => i.LaborSubtotal).HasPrecision(10, 2).IsRequired();
+                entity.Property(i => i.DiscountAmount).HasPrecision(10, 2).IsRequired();
+                entity.Property(i => i.DiscountReason).HasMaxLength(255).IsRequired(false);
                 entity.Property(i => i.VatRate).HasPrecision(5, 2).IsRequired();
                 entity.Property(i => i.VatAmount).HasPrecision(10, 2).IsRequired();
                 entity.Property(i => i.TotalAmount).HasPrecision(10, 2).IsRequired();
@@ -1273,10 +1325,11 @@ namespace AutoServe.Data
                 entity.Property(i => i.UpdatedAt).IsRequired();
                 entity.Property(i => i.IsDeleted).IsRequired();
                 entity.HasIndex(i => i.InvoiceNo).IsUnique();
-                entity.HasIndex(i => i.RepairOrderId).IsUnique();
+                entity.HasIndex(i => i.RepairOrderId);
                 entity.HasOne(i => i.Branch).WithMany().HasForeignKey(i => i.BranchId).OnDelete(DeleteBehavior.Restrict);
                 entity.HasOne(i => i.RepairOrder).WithMany().HasForeignKey(i => i.RepairOrderId).OnDelete(DeleteBehavior.Restrict);
                 entity.HasOne(i => i.Customer).WithMany().HasForeignKey(i => i.CustomerId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(i => i.PosTransaction).WithMany().HasForeignKey(i => i.PosTransactionId).OnDelete(DeleteBehavior.Restrict);
                 entity.HasOne(i => i.IssuedByUser).WithMany().HasForeignKey(i => i.IssuedBy).OnDelete(DeleteBehavior.Restrict);
                 entity.HasQueryFilter(i => !i.IsDeleted);
             });
@@ -1313,6 +1366,8 @@ namespace AutoServe.Data
                 entity.Property(p => p.Amount).HasPrecision(10, 2).IsRequired();
                 entity.Property(p => p.PaymentMethod).IsRequired();
                 entity.Property(p => p.ReferenceNumber).HasMaxLength(50).IsRequired(false);
+                entity.Property(p => p.AmountTendered).HasPrecision(10, 2).IsRequired(false);
+                entity.Property(p => p.ChangeGiven).HasPrecision(10, 2).IsRequired(false);
                 entity.Property(p => p.PaidBy).HasMaxLength(70).IsRequired(false);
                 entity.Property(p => p.ReceivedBy).IsRequired();
                 entity.Property(p => p.PaidAt).IsRequired();
@@ -1354,6 +1409,7 @@ namespace AutoServe.Data
                 entity.Property(p => p.CustomerId).IsRequired(false);
                 entity.Property(p => p.CashierId).IsRequired();
                 entity.Property(p => p.Subtotal).HasPrecision(10, 2).IsRequired();
+                entity.Property(p => p.DiscountAmount).HasPrecision(10, 2).IsRequired();
                 entity.Property(p => p.VatRate).HasPrecision(5, 2).IsRequired();
                 entity.Property(p => p.VatAmount).HasPrecision(10, 2).IsRequired();
                 entity.Property(p => p.TotalAmount).HasPrecision(10, 2).IsRequired();

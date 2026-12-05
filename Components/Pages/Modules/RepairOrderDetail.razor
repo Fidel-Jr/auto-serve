@@ -129,8 +129,8 @@
                         </Authorized>
                     </AuthorizeView>
                 }
-            </div>
-        </section>
+                        </div>
+                </section>
 
         @if (showRevision)
         {
@@ -360,6 +360,8 @@
                     }
                 </section>
 
+                <AuthorizeView Policy="@Permissions.RepairOrdersRecordWork">
+                    <Authorized Context="recordWorkAuthState">
                 <section class="rod-card">
                     <div class="rod-card-header">
                         <h2 class="rod-card-title">Job card</h2>
@@ -394,6 +396,7 @@
                         {
                             <p class="rod-printed">
                                 Printed @FormatDateTime(printed.CreatedAt) and handed to the technician.
+
                             </p>
                         }
 
@@ -450,6 +453,8 @@
 
                     }
                 </section>
+                    </Authorized>
+                </AuthorizeView>
 
                 @if (encodingContext is { PartLines.Count: > 0 })
                 {

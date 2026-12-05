@@ -1,0 +1,476 @@
+@page "/invoices"
+@attribute [Authorize(Policy = Permissions.BillingView)]
+@using AutoServe.Entities.Billing
+@using AutoServe.Services.Billing
+@inject IInvoiceService InvoiceService
+@inject ICurrentUser CurrentUser
+@inject NavigationManager Navigation
+
+<div class="invo-page">
+    <header class="invo-header">
+        <div>
+            <h1 class="invo-title">Invoices</h1>
+            <p class="invo-subtitle">
+                <span class="invo-branch-chip">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 9.5 12 4l9 5.5-9 5.5z" />
+                        <path d="M3 9.5V17l9 5 9-5V9.5" />
+                    </svg>
+                    @BranchLabel
+                </span>
+                Create invoices from completed repair orders and keep track of what is still unpaid.
+            </p>
+        </div>
+
+        @if (context?.CanSelectBranch == true)
+        {
+            <div class="invo-filter">
+                <label class="invo-label" for="invoBranch">Branch</label>
+                <select id="invoBranch" class="invo-input invo-select"
+                        @bind="branchFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="">All branches</option>
+                    @foreach (var branch in context.Branches)
+                    {
+                        <option value="@branch.Id">@branch.Name (@branch.BranchCode)</option>
+                    }
+                </select>
+            </div>
+        }
+    </header>
+
+    <div class="invo-stats">
+        <section class="invo-stat">
+            <span class="invo-stat-label">Unpaid balance</span>
+            <strong class="invo-stat-value">@Peso(stats?.UnpaidBalance ?? 0m)</strong>
+            <span class="invo-stat-meta">@(stats?.UnpaidCount ?? 0) open invoice(s)</span>
+        </section>
+        <section class="invo-stat">
+            <span class="invo-stat-label">Overdue</span>
+            <strong class="invo-stat-value">@Peso(stats?.OverdueBalance ?? 0m)</strong>
+            <span class="invo-stat-meta">@(stats?.OverdueCount ?? 0) past due invoice(s)</span>
+        </section>
+        <section class="invo-stat">
+            <span class="invo-stat-label">Paid this week</span>
+            <strong class="invo-stat-value">@Peso(stats?.PaidThisWeek ?? 0m)</strong>
+            <span class="invo-stat-meta">Payments received since Monday</span>
+        </section>
+        <section class="invo-stat">
+            <span class="invo-stat-label">Ready to invoice</span>
+            <strong class="invo-stat-value">@(stats?.ReadyToInvoice ?? 0)</strong>
+            <span class="invo-stat-meta">Completed repair orders</span>
+        </section>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="invo-alert" role="alert">
+            <span>@errorMessage</span>
+            @if (pendingOverrideOrderId is int overrideOrderId && CurrentUser.HasPermission(Permissions.CompanyAccountsManage))
+            {
+                <button type="button" class="invo-btn invo-btn-primary invo-btn-sm"
+                        style="margin-left: 0.75rem;"
+                        disabled="@(creatingOrderId is not null)"
+                        @onclick="() => CreateInvoiceAsync(overrideOrderId, overrideCreditLimit: true)">
+                    Override credit limit &amp; create invoice
+                </button>
+            }
+        </div>
+    }
+
+    @if (readyOrders is { Count: > 0 })
+    {
+        <section class="invo-ready">
+            <div class="invo-ready-header">
+                <div class="invo-ready-heading">
+                    <h2 class="invo-ready-title">Ready to invoice</h2>
+                    <span class="invo-ready-count">@readyOrders.Count</span>
+                </div>
+                <span class="invo-ready-note">
+                    Completed repair orders without an invoice. Prices come from the approved estimate.
+                </span>
+            </div>
+
+            @foreach (var order in readyOrders)
+            {
+                <div class="invo-ready-row">
+                    <div class="invo-ready-info">
+                        <div class="invo-ready-line">
+                            <a class="invo-link invo-ready-ro" href="@($"/repair-orders/{order.RepairOrderId}")">
+                                @order.RoNumber
+                            </a>
+                            <span class="invo-ready-dot">·</span>
+                            <span class="invo-ready-customer">@order.CustomerName</span>
+                            @if (order.IsCompany)
+                            {
+                                <span class="invo-tag-company">Company</span>
+                            }
+                        </div>
+                        <span class="invo-ready-meta">
+                            @order.VehicleDescription · Completed @(order.CompletedAt is DateTime completed ? LocalDate(completed) : "—")
+                        </span>
+                    </div>
+
+                    @if (context?.CanCreate == true)
+                    {
+                        <button type="button" class="invo-btn invo-btn-secondary"
+                                disabled="@(creatingOrderId == order.RepairOrderId)"
+                                @onclick="() => CreateInvoiceAsync(order.RepairOrderId)">
+                            @(creatingOrderId == order.RepairOrderId ? "Creating..." : "Create invoice")
+                        </button>
+                    }
+                    else
+                    {
+                        <span class="invo-ready-viewonly">View only</span>
+                    }
+                </div>
+            }
+        </section>
+    }
+
+    <section class="invo-card">
+        <div class="invo-tabs" role="tablist" aria-label="Filter invoices by status">
+            @foreach (var tab in StatusTabs)
+            {
+                var active = statusFilter == tab.Status;
+                <button type="button" class="invo-tab @(active ? "is-active" : string.Empty)"
+                        role="tab" aria-selected="@active"
+                        @onclick="() => SelectStatusAsync(tab.Status)">
+                    <span>@tab.Label</span>
+                    <span class="invo-tab-count">@StatusCount(tab.Status)</span>
+                </button>
+            }
+        </div>
+
+        <div class="invo-filters">
+            <div class="invo-filter invo-filter-search">
+                <label class="invo-label" for="invoSearch">Search</label>
+                <div class="invo-search">
+<svg class="invo-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16"
+                     fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                     stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5" />
+                        <path d="M15.8 15.8 21 21" />
+                    </svg>
+                    <input id="invoSearch" class="invo-input invo-search-input" type="search"
+                           placeholder="Invoice number, RO number, customer or plate"
+                           @bind="search" @bind:event="oninput" @bind:after="ResetAndLoadAsync" />
+                </div>
+            </div>
+        </div>
+
+        <div class="invo-table-scroll">
+            <table class="invo-table">
+                <thead>
+                    <tr>
+                        <th>Invoice</th>
+                        <th>Repair order</th>
+                        <th>Customer</th>
+                        <th>Status</th>
+                        <th>Due</th>
+                        <th class="invo-num-col">Total</th>
+                        <th class="invo-num-col">Balance</th>
+                        <th class="invo-actions-col"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (isLoading)
+                    {
+                        <tr>
+                            <td colspan="8" class="invo-empty" role="status">
+                                <span class="invo-loading">
+                                    <span class="invo-spinner" aria-hidden="true"></span>
+                                    <span>Loading invoices...</span>
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                    else if (result is null || result.Items.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="8" class="invo-empty">
+                                @(string.IsNullOrWhiteSpace(search) && statusFilter is null
+                                    ? "No invoices yet. Create one from a completed repair order."
+                                    : "No invoices match your filters.")
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var row in result.Items)
+                        {
+                            <tr>
+                                <td class="invo-number">
+                                    <a class="invo-link" href="@($"/invoices/{row.Id}")">@row.InvoiceNo</a>
+                                    <span class="invo-date">@row.InvoiceDate.ToString("MMM d")</span>
+                                </td>
+                                <td>
+                                    <a class="invo-link invo-ro" href="@($"/repair-orders/{row.RepairOrderId}")">
+                                        @row.RoNumber
+                                    </a>
+                                </td>
+                                <td>
+                                    <span class="invo-customer">@row.CustomerName</span>
+                                    <span class="invo-customer-meta">
+                                        @row.CustomerNo · @(row.IsCompany ? "Company" : "Individual")
+                                    </span>
+                                    <span class="invo-customer-meta">@row.VehiclePlate</span>
+                                </td>
+                                <td>
+                                    <span class="invo-status invo-status-@row.PaymentStatus">
+                                        @row.PaymentStatusText
+                                    </span>
+                                </td>
+                                <td class="invo-due">
+                                    @if (row.PaymentStatus == (int)InvoicePaymentStatus.Paid)
+                                    {
+                                        <span class="invo-muted">Settled</span>
+                                    }
+                                    else if (row.DueDate is DateOnly due)
+                                    {
+                                        @if (row.IsOverdue)
+                                        {
+                                            <span class="invo-overdue">
+                                                Overdue @OverdueDays(due) day(s)
+                                            </span>
+                                        }
+                                        else if (due <= row.InvoiceDate)
+                                        {
+                                            <span>Pay now</span>
+                                        }
+                                        else
+                                        {
+                                            <span>Due @due.ToString("MMM d")</span>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <span>Pay now</span>
+                                    }
+                                </td>
+                                <td class="invo-num">@Peso(row.TotalAmount)</td>
+                                <td class="invo-num invo-balance">@Peso(row.Balance)</td>
+                                <td class="invo-row-actions">
+                                    <a class="invo-btn invo-btn-secondary invo-btn-sm"
+                                       href="@($"/invoices/{row.Id}")">Open</a>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="invo-footer">
+            <span class="invo-showing">
+                Showing @StartItem to @EndItem of @(result?.TotalCount ?? 0) invoices
+            </span>
+
+            <div class="invo-pager">
+                <button type="button" class="invo-btn invo-btn-secondary invo-btn-sm"
+                        disabled="@(result is null || page <= 1 || isLoading)"
+                        @onclick="() => ChangePageAsync(-1)">
+                    Previous
+                </button>
+                <button type="button" class="invo-btn invo-btn-secondary invo-btn-sm"
+                        disabled="@(result is null || page >= TotalPages || isLoading)"
+                        @onclick="() => ChangePageAsync(1)">
+                    Next
+                </button>
+            </div>
+        </div>
+    </section>
+</div>
+
+@code {
+    private const int PageSize = 10;
+
+    private static readonly (int? Status, string Label)[] StatusTabs =
+    {
+        (null, "All"),
+        (-1, "Unpaid (aging)"),
+        ((int)InvoicePaymentStatus.Unpaid, "Unpaid"),
+        ((int)InvoicePaymentStatus.PartiallyPaid, "Partially paid"),
+        ((int)InvoicePaymentStatus.Paid, "Paid"),
+        ((int)InvoicePaymentStatus.Voided, "Voided")
+    };
+
+    private InvoiceListContext? context;
+    private InvoiceStats? stats;
+    private InvoiceListPage? result;
+    private IReadOnlyList<ReadyToInvoiceRow> readyOrders = Array.Empty<ReadyToInvoiceRow>();
+    private string search = string.Empty;
+    private string branchFilter = string.Empty;
+    private int? statusFilter;
+    private int? creatingOrderId;
+    private int? pendingOverrideOrderId;
+    private int page = 1;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    private string BranchLabel
+    {
+        get
+        {
+            if (context is null)
+            {
+                return "this branch";
+            }
+
+            if (context.CanSelectBranch && int.TryParse(branchFilter, out var branchId))
+            {
+                var branch = context.Branches.FirstOrDefault(candidate => candidate.Id == branchId);
+                if (branch is not null)
+                {
+                    return $"{branch.Name} ({branch.BranchCode})";
+                }
+            }
+
+            return $"{context.BranchName} ({context.BranchCode})";
+        }
+    }
+
+    private int StartItem => result is null || result.TotalCount == 0
+        ? 0
+        : ((page - 1) * PageSize) + 1;
+
+    private int EndItem => result is null
+        ? 0
+        : Math.Min(page * PageSize, result.TotalCount);
+
+    private int TotalPages => result is null || result.TotalCount == 0
+        ? 1
+        : (int)Math.Ceiling(result.TotalCount / (double)PageSize);
+
+    private int? SelectedBranchId =>
+        int.TryParse(branchFilter, out var value) ? value : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            context = await InvoiceService.GetListContextAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = exception.Message;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task SelectStatusAsync(int? status)
+    {
+        statusFilter = status;
+        page = 1;
+        await LoadAsync();
+    }
+
+    private async Task ResetAndLoadAsync()
+    {
+        page = 1;
+        await LoadAsync();
+    }
+
+    private async Task ChangePageAsync(int delta)
+    {
+        var target = page + delta;
+
+        if (target < 1 || target > TotalPages)
+        {
+            return;
+        }
+
+        page = target;
+        await LoadAsync();
+    }
+
+    private Task CreateInvoiceAsync(int repairOrderId) =>
+        CreateInvoiceAsync(repairOrderId, overrideCreditLimit: false);
+
+    private async Task CreateInvoiceAsync(int repairOrderId, bool overrideCreditLimit)
+    {
+        if (context?.CanCreate != true || creatingOrderId is not null)
+        {
+            return;
+        }
+
+        creatingOrderId = repairOrderId;
+        errorMessage = null;
+        pendingOverrideOrderId = null;
+
+        try
+        {
+            var invoiceId = await InvoiceService.CreateFromRepairOrderAsync(repairOrderId, overrideCreditLimit);
+            await LoadAsync();
+            Navigation.NavigateTo($"/invoices/{invoiceId}");
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = exception.Message;
+            if (!overrideCreditLimit &&
+                exception.Message.Contains("credit limit", StringComparison.OrdinalIgnoreCase))
+            {
+                pendingOverrideOrderId = repairOrderId;
+            }
+        }
+        finally
+        {
+            creatingOrderId = null;
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+
+        try
+        {
+            if (context is not null)
+            {
+                stats = await InvoiceService.GetStatsAsync(SelectedBranchId);
+                readyOrders = await InvoiceService.GetReadyToInvoiceAsync(SelectedBranchId);
+            }
+
+            result = await InvoiceService.GetPageAsync(new InvoiceListFilter(
+                SelectedBranchId,
+                statusFilter,
+                search,
+                page,
+                PageSize));
+        }
+catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            var msg = exception.Message;
+            if (exception.InnerException != null)
+            {
+                msg += " | Inner: " + exception.InnerException.Message;
+            }
+            errorMessage = msg;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private int StatusCount(int? status) =>
+        stats is not null && stats.StatusCounts.TryGetValue(status ?? 0, out var count)
+            ? count
+            : 0;
+
+    private static int OverdueDays(DateOnly dueDate) =>
+        Math.Max(0, DateOnly.FromDateTime(DateTime.UtcNow).DayNumber - dueDate.DayNumber);
+
+    private static string Peso(decimal value) => $"\u20B1{value:N2}";
+
+    private static string LocalDate(DateTime value)
+    {
+        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
+        return local.ToString("MMM d, yyyy");
+    }
+}

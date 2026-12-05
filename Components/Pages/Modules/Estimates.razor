@@ -81,6 +81,21 @@
                            @bind="search" @bind:event="oninput" @bind:after="ResetAndLoadAsync" />
                 </div>
             </div>
+
+            @if (context?.CanSelectBranch == true)
+            {
+                <div class="estl-filter">
+                    <label class="estl-label" for="estimateBranchFilter">Branch</label>
+                    <select id="estimateBranchFilter" class="estl-input estl-select"
+                            @bind="branchFilter" @bind:after="OnBranchChangedAsync">
+                        <option value="">All branches</option>
+                        @foreach (var branch in context.Branches ?? Array.Empty<EstimateBranchOption>())
+                        {
+                            <option value="@branch.Id">@branch.Name (@branch.BranchCode)</option>
+                        }
+                    </select>
+                </div>
+            }
         </div>
 
         @if (!string.IsNullOrWhiteSpace(errorMessage))
@@ -93,6 +108,10 @@
                 <thead>
                     <tr>
                         <th>Estimate</th>
+                        @if (context?.CanSelectBranch == true)
+                        {
+                            <th>Branch</th>
+                        }
                         <th>Repair order</th>
                         <th>Customer</th>
                         <th>Vehicle</th>
@@ -106,7 +125,7 @@
                     @if (isLoading)
                     {
                         <tr>
-                            <td colspan="8" class="estl-empty" role="status">
+                            <td colspan="@ColumnCount" class="estl-empty" role="status">
                                 <span class="estl-loading">
                                     <span class="estl-spinner" aria-hidden="true"></span>
                                     <span>Loading estimates...</span>
@@ -117,7 +136,7 @@
                     else if (result is null || result.Items.Count == 0)
                     {
                         <tr>
-                            <td colspan="8" class="estl-empty">
+                            <td colspan="@ColumnCount" class="estl-empty">
                                 @(currentTab == EstimateListTab.All && string.IsNullOrWhiteSpace(search)
                                     ? "No estimates found in this branch."
                                     : "No estimates match your filters.")
@@ -136,6 +155,13 @@
                                         <span class="estl-version">V@(row.VersionNo)</span>
                                     }
                                 </td>
+                                @if (context?.CanSelectBranch == true)
+                                {
+                                    <td>
+                                        <span class="estl-customer-name">@row.BranchCode</span>
+                                        <span class="estl-customer-type">@row.BranchName</span>
+                                    </td>
+                                }
                                 <td class="estl-ro">@row.RoNumber</td>
                                 <td>
                                     <span class="estl-customer-name">@row.CustomerName</span>
@@ -225,11 +251,16 @@
     private EstimateListContext? context;
     private EstimateQueuePage? result;
     private string search = string.Empty;
+    private string branchFilter = string.Empty;
     private EstimateListTab currentTab = EstimateListTab.All;
     private int page = 1;
     private bool isLoading = true;
     private string? errorMessage;
     private int loadVersion;
+
+    private int? SelectedBranchId => int.TryParse(branchFilter, out var id) ? id : null;
+
+    private int ColumnCount => context?.CanSelectBranch == true ? 9 : 8;
 
     private int StartItem => result is null || result.TotalCount == 0
         ? 0
@@ -283,6 +314,20 @@
         await LoadAsync();
     }
 
+    private async Task OnBranchChangedAsync()
+    {
+        try
+        {
+            context = await EstimateService.GetListContextAsync(SelectedBranchId);
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+        }
+
+        await ResetAndLoadAsync();
+    }
+
     private async Task LoadAsync()
     {
         var version = ++loadVersion;
@@ -293,7 +338,7 @@
         try
         {
             var loaded = await EstimateService.GetQueuePageAsync(
-                new EstimateListFilter(search, currentTab, page, PageSize));
+                new EstimateListFilter(search, currentTab, page, PageSize, SelectedBranchId));
 
             if (version != loadVersion)
             {

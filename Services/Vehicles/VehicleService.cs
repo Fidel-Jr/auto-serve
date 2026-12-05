@@ -10,13 +10,16 @@ using Permissions = AutoServe.Services.Auth.Permissions;
 
 namespace AutoServe.Services.Vehicles;
 
+public sealed record VehicleBranchOption(int Id, string Name, string BranchCode);
+
 public sealed record VehicleListFilter(
     string? Search,
     VehicleType? VehicleType,
     CustomerType? OwnerType,
     VehicleStatus? Status,
     int Page,
-    int PageSize);
+    int PageSize,
+    int? BranchId = null);
 
 public sealed record VehicleListStats(int Total, int Company, int Individual);
 
@@ -25,6 +28,8 @@ public sealed record VehiclePage(IReadOnlyList<Vehicle> Items, int TotalCount, i
 public interface IVehicleService
 {
     Task<VehicleListStats> GetStatsAsync(CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<VehicleBranchOption>> GetBranchesAsync(CancellationToken cancellationToken = default);
 
     Task<VehiclePage> GetPageAsync(
         VehicleListFilter filter,
@@ -204,6 +209,19 @@ public sealed class VehicleService : IVehicleService
         return new VehicleListStats(total, company, individual);
     }
 
+    public async Task<IReadOnlyList<VehicleBranchOption>> GetBranchesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+        return await dbContext.Branches
+            .AsNoTracking()
+            .Where(b => !b.IsDeleted)
+            .OrderBy(b => b.Name)
+            .Select(b => new VehicleBranchOption(b.Id, b.Name, b.BranchCode))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<VehiclePage> GetPageAsync(
         VehicleListFilter filter,
         CancellationToken cancellationToken = default)
@@ -243,6 +261,13 @@ public sealed class VehicleService : IVehicleService
         if (filter.Status is not null)
         {
             query = query.Where(v => v.Status == filter.Status);
+        }
+
+        if (filter.BranchId is > 0)
+        {
+            var branchId = filter.BranchId.Value;
+            query = query.Where(v =>
+                dbContext.RepairOrders.Any(ro => ro.VehicleId == v.Id && ro.BranchId == branchId));
         }
 
         var totalCount = await query.CountAsync(cancellationToken);

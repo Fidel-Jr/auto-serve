@@ -175,7 +175,7 @@
                     {
                         <div class="nsm-note nsm-note-warn">
                             This movement is over the branch threshold of @Peso(formContext.StockAdjustmentThreshold).
-                            It will wait for Owner/Admin approval before posting.
+                            It will wait for Branch Manager approval before posting.
                         </div>
                     }
                 </section>
@@ -217,7 +217,7 @@
                             }
                             else if (WillNeedApproval)
                             {
-                                @:This exceeds the branch threshold and will wait for Owner/Admin approval.
+                                @:This exceeds the branch threshold and will wait for Branch Manager approval.
                             }
                             else
                             {
@@ -232,7 +232,7 @@
                     </button>
 
                     <p class="nsm-footnote">
-                        The Owner/Admin sets the approval limit for each branch in Branch setup.
+                        The Owner / Admin sets the approval limit for each branch in Branch setup.
                     </p>
                 </section>
             </aside>
@@ -299,6 +299,7 @@
     private bool WillNeedApproval =>
         formContext is not null &&
         SelectedPart is not null &&
+        (formType == MovementType.Damage || formType == MovementType.Adjustment) &&
         Math.Abs(SignedQuantity) * EffectiveUnitCost > formContext.StockAdjustmentThreshold;
 
     private bool CanSubmit =>
@@ -378,7 +379,7 @@
                 formType == MovementType.Return ? formReturnLineId : null));
 
             var message = result.RequiresApproval
-                ? "Waiting for Owner/Admin approval. The movement has not been posted yet."
+                ? "Waiting for Branch Manager approval. The movement has not been posted yet."
                 : $"Recorded {StockMovementText.MovementTypeLabel((int)formType)} movement for {SelectedPart.PartNo}.";
             var tab = result.RequiresApproval ? "pending" : "history";
 

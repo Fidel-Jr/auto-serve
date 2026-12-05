@@ -17,19 +17,23 @@ public enum LowStockStatusFilter
 
 public sealed record LowStockCategoryOption(int Id, string Name);
 
+public sealed record LowStockBranchOption(int Id, string Name, string BranchCode);
+
 public sealed record LowStockContext(
     string BranchName,
     string BranchCode,
     bool CanSelectBranch,
     bool CanRequestPurchase,
-    IReadOnlyList<LowStockCategoryOption> Categories);
+    IReadOnlyList<LowStockCategoryOption> Categories,
+    IReadOnlyList<LowStockBranchOption>? Branches = null);
 
 public sealed record LowStockFilter(
     string? Search,
     int? CategoryId,
     LowStockStatusFilter Status,
     int Page,
-    int PageSize);
+    int PageSize,
+    int? BranchId = null);
 
 public sealed record LowStockOnOrderLine(
     string PoNumber,
@@ -160,12 +164,22 @@ public sealed class LowStockService : ILowStockService
             .Select(category => new LowStockCategoryOption(category.Id, category.Name))
             .ToListAsync(cancellationToken);
 
+        var branches = canSelectBranch
+            ? await dbContext.Branches
+                .AsNoTracking()
+                .Where(candidate => !candidate.IsDeleted)
+                .OrderBy(candidate => candidate.Name)
+                .Select(candidate => new LowStockBranchOption(candidate.Id, candidate.Name, candidate.BranchCode))
+                .ToListAsync(cancellationToken)
+            : new List<LowStockBranchOption>();
+
         return new LowStockContext(
             canSelectBranch ? "All branches" : branch!.Name,
             canSelectBranch ? "ALL" : branch!.BranchCode,
             canSelectBranch,
             CanRequestPurchase(canSelectBranch),
-            categories);
+            categories,
+            branches);
     }
 
     public async Task<LowStockPage> GetPageAsync(
@@ -178,7 +192,9 @@ public sealed class LowStockService : ILowStockService
         var page = Math.Max(1, filter.Page);
         var pageSize = Math.Clamp(filter.PageSize, 1, 100);
         var canSelectBranch = _currentUser.HasPermission(Permissions.BranchesViewAll);
-        var branchId = canSelectBranch ? (int?)null : RequireBranchId();
+        var branchId = canSelectBranch
+            ? (filter.BranchId is > 0 ? filter.BranchId : null)
+            : RequireBranchId();
         var canRequest = CanRequestPurchase(canSelectBranch);
 
         await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);

@@ -28,7 +28,8 @@ public enum StockReferenceType
 {
     RepairOrderPart = 1,
     PurchaseOrderItem = 2,
-    None = 3
+    None = 3,
+    PosSale = 4
 }
 
 public sealed record StockMovementRequest(
@@ -116,8 +117,7 @@ public sealed class StockService : IStockService
 {
     private static readonly string[] ApprovalRoles =
     {
-        RoleNames.Administrator,
-        "Owner"
+        RoleNames.BranchManager
     };
 
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
@@ -243,15 +243,10 @@ public sealed class StockService : IStockService
                 $"Approval request #{approvalRequestId} was not found.");
 
         EnsurePendingStockAdjustment(approval);
-
-        if (approval.RequestedBy == approverId)
-        {
-            throw new UnauthorizedAccessException(
-                "You cannot approve your own stock adjustment request.");
-        }
-
         EnsureApprover();
+        EnsureSameBranch(approval);
 
+        var selfApproved = approval.RequestedBy == approverId;
         var request = ToMovementRequest(approval);
         var now = DateTime.UtcNow;
 
@@ -270,7 +265,10 @@ public sealed class StockService : IStockService
         approval.DecidedBy = approverId;
         approval.DecidedAt = now;
         approval.DecisionRemarks = NormalizeRemarks(remarks);
+        approval.IsSelfApproved = selfApproved;
         approval.UpdatedAt = now;
+
+        WriteDecisionAudit(dbContext, approval, "StockAdjustment", approve: true, selfApproved, now);
 
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -293,14 +291,8 @@ public sealed class StockService : IStockService
                 $"Approval request #{approvalRequestId} was not found.");
 
         EnsurePendingStockAdjustment(approval);
-
-        if (approval.RequestedBy == approverId)
-        {
-            throw new UnauthorizedAccessException(
-                "You cannot decide your own stock adjustment request.");
-        }
-
         EnsureApprover();
+        EnsureSameBranch(approval);
 
         var now = DateTime.UtcNow;
 
@@ -308,7 +300,10 @@ public sealed class StockService : IStockService
         approval.DecidedBy = approverId;
         approval.DecidedAt = now;
         approval.DecisionRemarks = NormalizeRemarks(remarks);
+        approval.IsSelfApproved = false;
         approval.UpdatedAt = now;
+
+        WriteDecisionAudit(dbContext, approval, "StockAdjustment", approve: false, false, now);
 
         await dbContext.SaveChangesAsync(cancellationToken);
     }
@@ -349,7 +344,7 @@ public sealed class StockService : IStockService
         CancellationToken cancellationToken)
     {
         var quantityChange = NormalizeQuantityChange(request.MovementType, request.QuantityChange);
-        var reason = NormalizeMovementReason(request.MovementType, request.Reason);
+        var suppliedReason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
         var referenceId = NormalizeReference(request.ReferenceType, request.ReferenceId);
 
         var branch = await dbContext.Branches
@@ -378,37 +373,44 @@ public sealed class StockService : IStockService
 
         if (!bypassApproval)
         {
-            var value = Math.Abs(quantityChange) *
-                (request.MovementType == MovementType.StockIn ? unitCost : part.CostPrice);
+            var isDamageOrAdjustment = request.MovementType == MovementType.Damage ||
+                request.MovementType == MovementType.Adjustment;
 
-            if (value > branch.StockAdjustmentThreshold)
+            if (isDamageOrAdjustment)
             {
-                var approval = new ApprovalRequest
+                var value = Math.Abs(quantityChange) * part.CostPrice;
+
+                if (value > branch.StockAdjustmentThreshold)
                 {
-                    BranchId = request.BranchId,
-                    RequestType = ApprovalRequestTypes.StockAdjustment,
-                    ReferenceType = (int)request.ReferenceType,
-                    ReferenceId = referenceId ?? 0,
-                    PartId = request.PartId,
-                    MovementType = (int)request.MovementType,
-                    QuantityChange = quantityChange,
-                    Amount = value,
-                    Reason = reason
-                        ?? $"{request.MovementType} of {Math.Abs(quantityChange)} x {part.PartNo}",
-                    RequestedBy = performedBy,
-                    Status = ApprovalRequestStatus.Pending,
-                    CreatedAt = now,
-                    UpdatedAt = now
-                };
+                    var approval = new ApprovalRequest
+                    {
+                        BranchId = request.BranchId,
+                        RequestType = ApprovalRequestTypes.StockAdjustment,
+                        ReferenceType = (int)request.ReferenceType,
+                        ReferenceId = referenceId ?? 0,
+                        PartId = request.PartId,
+                        MovementType = (int)request.MovementType,
+                        QuantityChange = quantityChange,
+                        Amount = value,
+                        Reason = suppliedReason
+                            ?? $"{request.MovementType} of {Math.Abs(quantityChange)} x {part.PartNo}",
+                        RequestedBy = performedBy,
+                        Status = ApprovalRequestStatus.Pending,
+                        CreatedAt = now,
+                        UpdatedAt = now
+                    };
 
-                dbContext.ApprovalRequests.Add(approval);
+                    dbContext.ApprovalRequests.Add(approval);
 
-                // Save now so the caller can report the pending request's id.
-                await dbContext.SaveChangesAsync(cancellationToken);
+                    // Save now so the caller can report the pending request's id.
+                    await dbContext.SaveChangesAsync(cancellationToken);
 
-                return new StockPostingResult(null, approval.Id);
+                    return new StockPostingResult(null, approval.Id);
+                }
             }
         }
+
+        var reason = NormalizeMovementReason(request.MovementType, request.Reason);
 
         var newQuantity = currentQuantity + quantityChange;
 
@@ -596,9 +598,47 @@ public sealed class StockService : IStockService
             !ApprovalRoles.Contains(roleName, StringComparer.OrdinalIgnoreCase))
         {
             throw new UnauthorizedAccessException(
-                "Only the Owner or an Administrator can decide stock adjustment requests.");
+                "Only a Branch Manager can decide stock adjustment requests.");
         }
 
         _currentUser.EnsurePermission(Permissions.ApprovalsApproveStockAdjustment);
+    }
+
+    private void EnsureSameBranch(ApprovalRequest approval)
+    {
+        if (approval.BranchId != RequireBranchId())
+        {
+            throw new UnauthorizedAccessException(
+                "You can only decide stock adjustments raised in your own branch.");
+        }
+    }
+
+    private int RequireBranchId() =>
+        _currentUser.BranchId
+        ?? throw new InvalidOperationException("The current user has no branch assigned.");
+
+    private void WriteDecisionAudit(
+        AppDbContext dbContext,
+        ApprovalRequest approval,
+        string typeText,
+        bool approve,
+        bool selfApproved,
+        DateTime now)
+    {
+        dbContext.AuditLogs.Add(new AuditLog
+        {
+            BranchId = approval.BranchId,
+            UserId = _currentUser.UserId ?? 0,
+            Action = approve ? (selfApproved ? "SelfApproved" : "Approved") : "Rejected",
+            TableName = "ApprovalRequests",
+            RecordId = approval.Id,
+            RecordLabel = $"#{approval.Id}",
+            Description = approve
+                ? $"{typeText} request #{approval.Id} approved" +
+                  (selfApproved ? " by the requester (self-approved)." : ".")
+                : $"{typeText} request #{approval.Id} rejected.",
+            NewValues = $"{{\"Status\":\"{(approve ? "Approved" : "Rejected")}\",\"IsSelfApproved\":{(selfApproved ? "true" : "false")},\"DecidedBy\":{approval.DecidedBy}}}",
+            CreatedAt = now
+        });
     }
 }

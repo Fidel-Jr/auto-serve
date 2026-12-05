@@ -3,6 +3,10 @@
 @using System.Globalization
 @using AutoServe.Services.Parts
 @inject ILowStockService LowStock
+@inject IPartsIssueService PartsIssueService
+@inject IPurchaseOrderService PurchaseOrderService
+@inject IStockMovementsService StockMovementsService
+@inject ICurrentUser CurrentUser
 
 <div class="inv-page">
     <header class="inv-header">
@@ -24,6 +28,11 @@
         </div>
 
         <div class="inv-actions">
+            <AuthorizeView Policy="@Permissions.PartsIssue">
+                <Authorized>
+                    <a class="inv-btn inv-btn-outline" href="/parts-to-issue">Parts to issue</a>
+                </Authorized>
+            </AuthorizeView>
             <AuthorizeView Policy="@Permissions.PartsReceiveStock">
                 <Authorized>
                     <a class="inv-btn inv-btn-outline" href="/stock-movements/new">New stock movement</a>
@@ -60,93 +69,254 @@
     {
         <section class="inv-stats">
             <article class="inv-stat">
-                <span class="inv-stat-label">Parts to reorder</span>
-                <strong class="inv-stat-value">@dashboard.Summary.PartsToReorder</strong>
-                <span class="inv-stat-note">At or below reorder level</span>
+                <span class="inv-stat-label">Parts to issue</span>
+                <strong class="inv-stat-value">@(issueQueue?.Stats.LinesToIssue ?? dashboard.Summary.NeededByRepairs)</strong>
+                <span class="inv-stat-note">
+                    @if (issueQueue is not null)
+                    {
+                        @($"{issueQueue.Stats.ReadyToIssue} ready · {issueQueue.Stats.NeedsPurchase} need purchase")
+                    }
+                    else
+                    {
+                        @("Approved parts not yet issued")
+                    }
+                </span>
             </article>
             <article class="inv-stat">
-                <span class="inv-stat-label">Low stock</span>
-                <strong class="inv-stat-value">@dashboard.Summary.LowStock</strong>
+                <span class="inv-stat-label">Low &amp; out of stock</span>
+                <strong class="inv-stat-value">@dashboard.Summary.PartsToReorder</strong>
                 <span class="inv-stat-note">@dashboard.Summary.OutOfStock out of stock</span>
             </article>
             <article class="inv-stat">
-                <span class="inv-stat-label">On order</span>
-                <strong class="inv-stat-value">@dashboard.Summary.OnOrder</strong>
-                <span class="inv-stat-note">Covered by open purchase orders</span>
+                <span class="inv-stat-label">Open purchase orders</span>
+                <strong class="inv-stat-value">@(poStats?.Open ?? dashboard.Summary.OnOrder)</strong>
+                <span class="inv-stat-note">
+                    @if (poStats is not null)
+                    {
+                        @($"{poStats.PendingApproval} pending approval · {poStats.Received} received")
+                    }
+                    else
+                    {
+                        @("Covered by open purchase orders")
+                    }
+                </span>
             </article>
             <article class="inv-stat">
-                <span class="inv-stat-label">Needed by repairs</span>
-                <strong class="inv-stat-value">@dashboard.Summary.NeededByRepairs</strong>
-                <span class="inv-stat-note">Approved parts not yet issued</span>
+                <span class="inv-stat-label">Pending adjustments</span>
+                <strong class="inv-stat-value">@pendingAdjustmentsCount</strong>
+                <span class="inv-stat-note">Waiting for Branch Manager</span>
             </article>
         </section>
 
-        <section class="inv-card inv-low-card">
-            <header class="inv-card-head">
-                <div class="inv-card-title-row">
-                    <h2 class="inv-card-title">Low stock</h2>
-                    <span class="inv-count">@dashboard.Summary.PartsToReorder</span>
-                </div>
-                <a class="inv-viewall" href="/low-stock">View all</a>
-            </header>
+        <div class="inv-grid">
+            @if (canIssueParts)
+            {
+                <section class="inv-card inv-low-card">
+                    <header class="inv-card-head">
+                        <div class="inv-card-title-row">
+                            <h2 class="inv-card-title">Parts to issue</h2>
+                            <span class="inv-count">@(issueQueue?.Stats.LinesToIssue ?? 0)</span>
+                        </div>
+                        <a class="inv-viewall" href="/parts-to-issue">View all</a>
+                    </header>
 
-            @if (dashboard.TopRows.Count == 0)
-            {
-                <p class="inv-empty">Every part is above its reorder level.</p>
-            }
-            else
-            {
-                <div class="inv-low-list">
-                    @foreach (var row in dashboard.TopRows)
+                    @if (issueRows.Count == 0)
                     {
-                        <article class="inv-low-row">
-                            <div class="inv-low-info">
-                                <p class="inv-low-title">@row.PartName</p>
-                                <p class="inv-low-meta">
-                                    @row.QuantityOnHand on hand · reorder at @row.ReorderLevel
-                                    @if (context?.CanSelectBranch == true)
-                                    {
-                                        <span> · @row.BranchName (@row.BranchCode)</span>
-                                    }
-                                    @if (row.OnOrderQuantity > 0)
-                                    {
-                                        <span class="inv-low-order"> · @OnOrderText(row)</span>
-                                    }
-                                </p>
-                            </div>
-
-                            <div class="inv-low-side">
-                                <span class="inv-status @(row.IsOutOfStock ? "inv-status-out" : "inv-status-low")">
-                                    @row.StatusText
-                                </span>
-                                @if (row.CanRequestPurchase)
-                                {
-                                    <a class="inv-btn inv-btn-primary inv-btn-sm"
-                                       href="@($"/purchase-orders/new?partId={row.PartId}&quantity={row.SuggestedQuantity}")">
-                                        Request purchase
-                                    </a>
-                                }
-                                else if (row.IsCoveredByOrder)
-                                {
-                                    <span class="inv-badge">On order</span>
-                                }
-                            </div>
-                        </article>
+                        <p class="inv-empty">No approved repair order parts waiting to be issued.</p>
                     }
-                </div>
+                    else
+                    {
+                        <div class="inv-low-list">
+                            @foreach (var row in issueRows)
+                            {
+                                <article class="inv-low-row">
+                                    <div class="inv-low-info">
+                                        <p class="inv-low-title">@row.PartDescription</p>
+                                        <p class="inv-low-meta">
+                                            @row.RoNumber · @row.VehiclePlate · Need @row.QuantityRemaining (@row.BranchStock on hand)
+                                        </p>
+                                    </div>
+                                    <div class="inv-low-side">
+                                        <span class="inv-status @(row.CanIssue ? "inv-status-ok" : "inv-status-out")">
+                                            @row.StockTag
+                                        </span>
+                                    </div>
+                                </article>
+                            }
+                        </div>
+                    }
+
+                    <footer class="inv-low-foot">
+                        <span>Approved repair order parts waiting for technician handoff.</span>
+                        <a href="/parts-to-issue">Open issue queue</a>
+                    </footer>
+                </section>
             }
 
-            <footer class="inv-low-foot">
-                <span>Parts at or below their reorder level for this branch.</span>
-                <a href="/low-stock">See all low-stock parts</a>
-            </footer>
-        </section>
+            <section class="inv-card inv-low-card">
+                <header class="inv-card-head">
+                    <div class="inv-card-title-row">
+                        <h2 class="inv-card-title">Low stock</h2>
+                        <span class="inv-count">@dashboard.Summary.PartsToReorder</span>
+                    </div>
+                    <a class="inv-viewall" href="/low-stock">View all</a>
+                </header>
+
+                @if (dashboard.TopRows.Count == 0)
+                {
+                    <p class="inv-empty">Every part is above its reorder level.</p>
+                }
+                else
+                {
+                    <div class="inv-low-list">
+                        @foreach (var row in dashboard.TopRows)
+                        {
+                            <article class="inv-low-row">
+                                <div class="inv-low-info">
+                                    <p class="inv-low-title">@row.PartName</p>
+                                    <p class="inv-low-meta">
+                                        @row.QuantityOnHand on hand · reorder at @row.ReorderLevel
+                                        @if (context?.CanSelectBranch == true)
+                                        {
+                                            <span> · @row.BranchName (@row.BranchCode)</span>
+                                        }
+                                        @if (row.OnOrderQuantity > 0)
+                                        {
+                                            <span class="inv-low-order"> · @OnOrderText(row)</span>
+                                        }
+                                    </p>
+                                </div>
+
+                                <div class="inv-low-side">
+                                    <span class="inv-status @(row.IsOutOfStock ? "inv-status-out" : "inv-status-low")">
+                                        @row.StatusText
+                                    </span>
+                                    @if (row.CanRequestPurchase)
+                                    {
+                                        <a class="inv-btn inv-btn-primary inv-btn-sm"
+                                           href="@($"/purchase-orders/new?partId={row.PartId}&quantity={row.SuggestedQuantity}")">
+                                            Request purchase
+                                        </a>
+                                    }
+                                    else if (row.IsCoveredByOrder)
+                                    {
+                                        <span class="inv-badge">On order</span>
+                                    }
+                                </div>
+                            </article>
+                        }
+                    </div>
+                }
+
+                <footer class="inv-low-foot">
+                    <span>Parts at or below their reorder level for this branch.</span>
+                    <a href="/low-stock">See all low-stock parts</a>
+                </footer>
+            </section>
+
+            @if (canViewPurchaseOrders)
+            {
+                <section class="inv-card inv-low-card">
+                    <header class="inv-card-head">
+                        <div class="inv-card-title-row">
+                            <h2 class="inv-card-title">Purchase orders</h2>
+                            <span class="inv-count">@(poStats?.Open ?? 0)</span>
+                        </div>
+                        <a class="inv-viewall" href="/purchase-orders">View all</a>
+                    </header>
+
+                    @if (recentPos.Count == 0)
+                    {
+                        <p class="inv-empty">No purchase orders yet.</p>
+                    }
+                    else
+                    {
+                        <div class="inv-low-list">
+                            @foreach (var po in recentPos)
+                            {
+                                <article class="inv-low-row">
+                                    <div class="inv-low-info">
+                                        <p class="inv-low-title">
+                                            <a class="inv-row-link" href="@($"/purchase-orders/{po.Id}")">@po.PoNumber</a> · @po.SupplierName
+                                        </p>
+                                        <p class="inv-low-meta">
+                                            @po.ItemCount item(s) · @Peso(po.TotalCost)
+                                            @if (!string.IsNullOrWhiteSpace(po.RepairOrderNumber))
+                                            {
+                                                <span> · @po.RepairOrderNumber</span>
+                                            }
+                                        </p>
+                                    </div>
+                                    <div class="inv-low-side">
+                                        <span class="inv-status @PoStatusClass(po.StatusText)">@po.StatusText</span>
+                                    </div>
+                                </article>
+                            }
+                        </div>
+                    }
+
+                    <footer class="inv-low-foot">
+                        <span>Recent purchase requests, approvals, and deliveries.</span>
+                        <a href="/purchase-orders">Manage purchase orders</a>
+                    </footer>
+                </section>
+            }
+
+            <section class="inv-card inv-low-card">
+                <header class="inv-card-head">
+                    <div class="inv-card-title-row">
+                        <h2 class="inv-card-title">Recent stock movements</h2>
+                        <span class="inv-count">@recentMovements.Count</span>
+                    </div>
+                    <a class="inv-viewall" href="/stock-movements">View all</a>
+                </header>
+
+                @if (recentMovements.Count == 0)
+                {
+                    <p class="inv-empty">No stock movements recorded yet.</p>
+                }
+                else
+                {
+                    <div class="inv-low-list">
+                        @foreach (var mv in recentMovements)
+                        {
+                            <article class="inv-low-row">
+                                <div class="inv-low-info">
+                                    <p class="inv-low-title">@mv.PartName (@mv.PartNo)</p>
+                                    <p class="inv-low-meta">
+                                        @mv.MovementTypeText · @mv.ReferenceLabel · After: @mv.QuantityAfter
+                                    </p>
+                                </div>
+                                <div class="inv-low-side">
+                                    <span class="inv-status @(mv.IsIncrease ? "inv-status-ok" : "inv-status-low")">
+                                        @(mv.IsIncrease ? $"+{mv.QuantityChange}" : mv.QuantityChange.ToString())
+                                    </span>
+                                </div>
+                            </article>
+                        }
+                    </div>
+                }
+
+                <footer class="inv-low-foot">
+                    <span>Latest stock-in, issues, returns, damages, and adjustments.</span>
+                    <a href="/stock-movements">See all movements</a>
+                </footer>
+            </section>
+        </div>
     }
 </div>
 
 @code {
     private LowStockContext? context;
     private LowStockDashboard? dashboard;
+    private PartsIssueQueueContext? issueQueue;
+    private IReadOnlyList<PartsIssueQueueRow> issueRows = Array.Empty<PartsIssueQueueRow>();
+    private PurchaseOrderStats? poStats;
+    private IReadOnlyList<PurchaseOrderListRow> recentPos = Array.Empty<PurchaseOrderListRow>();
+    private IReadOnlyList<StockMovementRow> recentMovements = Array.Empty<StockMovementRow>();
+    private int pendingAdjustmentsCount;
+    private bool canIssueParts;
+    private bool canViewPurchaseOrders;
     private bool isLoading = true;
     private string? errorMessage;
 
@@ -160,11 +330,35 @@
     {
         isLoading = true;
         errorMessage = null;
+        canIssueParts = CurrentUser.HasPermission(Permissions.PartsIssue);
+        canViewPurchaseOrders = CurrentUser.HasPermission(Permissions.PartsPurchaseOrdersView);
 
         try
         {
             context = await LowStock.GetContextAsync();
             dashboard = await LowStock.GetDashboardAsync();
+
+            if (canIssueParts)
+            {
+                issueQueue = await PartsIssueService.GetQueueAsync(new PartsIssueQueueFilter());
+                issueRows = issueQueue.Items.Take(5).ToList();
+            }
+
+            if (canViewPurchaseOrders)
+            {
+                poStats = await PurchaseOrderService.GetStatsAsync(null);
+                var poPage = await PurchaseOrderService.GetPageAsync(
+                    new PurchaseOrderListFilter(null, null, null, 1, 5));
+                recentPos = poPage.Items;
+            }
+
+            var movementsPage = await StockMovementsService.GetMovementsAsync(
+                new StockMovementFilter(null, null, null, null, null, 1, 5));
+            recentMovements = movementsPage.Items;
+
+            var pendingPage = await StockMovementsService.GetPendingAdjustmentsAsync(
+                new PendingStockAdjustmentFilter(null, null, 1, 1));
+            pendingAdjustmentsCount = pendingPage.TotalCount;
         }
         catch (Exception exception)
         {
@@ -184,4 +378,13 @@
         string.Join(
             " + ",
             row.OnOrderLines.Select(line => $"{line.PoNumber} ({line.StatusText.ToLowerInvariant()})"));
+
+    private static string PoStatusClass(string statusText) => statusText switch
+    {
+        "Received" => "inv-status-ok",
+        "Cancelled" or "Rejected" => "inv-status-out",
+        _ => "inv-status-low"
+    };
+
+    private static string Peso(decimal value) => $"\u20B1{value:N2}";
 }

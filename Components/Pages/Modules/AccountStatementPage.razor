@@ -1,0 +1,248 @@
+@page "/company-accounts/{CustomerId:int}/statement"
+@attribute [Authorize(Policy = Permissions.CompanyAccountsView)]
+@using AutoServe.Services.Customers
+@inject ICustomerService CustomerService
+@inject NavigationManager Navigation
+
+<div class="as-page">
+    <nav class="as-breadcrumb" aria-label="Breadcrumb">
+        <a href="/company-accounts">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15"
+                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 12H5M11 18l-6-6 6-6" />
+            </svg>
+            Company Accounts
+        </a>
+        <span class="as-crumb-sep">/</span>
+        @if (statement is not null)
+        {
+            <span class="as-crumb-current">@statement.Customer.Name (@statement.Customer.CustomerNo)</span>
+        }
+        else
+        {
+            <span class="as-crumb-current">Loading...</span>
+        }
+    </nav>
+
+    @if (isLoading)
+    {
+        <section class="as-card as-state" role="status">
+            <span class="as-spinner" aria-hidden="true"></span>
+            <span>Loading account statement...</span>
+        </section>
+    }
+    else if (statement is null)
+    {
+        <section class="as-card as-state">
+            <h1 class="as-state-title">Account not found</h1>
+            <p>@(errorMessage ?? "This customer may not have an active account or has been removed.")</p>
+            <a class="as-btn as-btn-secondary" href="/company-accounts">Back to company accounts</a>
+        </section>
+    }
+    else
+    {
+        <header class="as-header">
+            <div>
+                <div class="as-title-row">
+                    <h1 class="as-title">Account Statement</h1>
+                    <span class="as-customer-info">@statement.Customer.Name</span>
+                    <span class="as-customer-meta">@statement.Customer.CustomerNo</span>
+                </div>
+                <p class="as-subtitle">
+                    @if (statement.Customer.CreditLimit.HasValue && statement.Customer.CreditLimit.Value > 0)
+                    {
+                        <span>Credit Limit: <strong>@Peso(statement.Customer.CreditLimit.Value)</strong></span>
+                        <span class="as-sep">·</span>
+                    }
+                    <span>Payment Terms: <strong>@statement.Customer.PaymentTermsDays days</strong></span>
+                    <span class="as-sep">·</span>
+                    <span>Allow Account: <strong>Yes</strong></span>
+                </p>
+            </div>
+        </header>
+
+        <div class="as-summary">
+            <section class="as-summary-card">
+                <span class="as-summary-label">Current Balance</span>
+                <strong class="as-summary-value as-positive">@Peso(statement.TotalBalance)</strong>
+            </section>
+            <section class="as-summary-card">
+                <span class="as-summary-label">Overdue Amount</span>
+                <strong class="as-summary-value as-negative">@Peso(statement.OverdueAmount)</strong>
+            </section>
+            <section class="as-summary-card">
+                <span class="as-summary-label">Open Invoices</span>
+                <strong class="as-summary-value">@statement.Invoices.Count(i => i.Balance > 0)</strong>
+            </section>
+            <section class="as-summary-card">
+                <span class="as-summary-label">Total Payments</span>
+                <strong class="as-summary-value">@Peso(statement.Payments.Sum(p => p.Amount))</strong>
+            </section>
+        </div>
+
+        <div class="as-layout">
+            <div class="as-main">
+                <section class="as-card">
+                    <h2 class="as-card-title">Open Invoices</h2>
+
+                    @if (statement.Invoices.Count == 0)
+                    {
+                        <p class="as-empty">No open invoices for this account.</p>
+                    }
+                    else
+                    {
+                        <div class="as-table-scroll">
+                            <table class="as-table">
+                                <thead>
+                                    <tr>
+                                        <th>Invoice No</th>
+                                        <th>Date</th>
+                                        <th>Due Date</th>
+                                        <th>Status</th>
+                                        <th class="as-num">Total</th>
+                                        <th class="as-num">Paid</th>
+                                        <th class="as-num">Balance</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var invoice in statement.Invoices.Where(i => i.Balance > 0))
+                                    {
+                                        <tr class="@(invoice.IsOverdue ? "as-overdue" : "")">
+                                            <td>
+                                                <a class="as-link" href="@($"/invoices/{invoice.Id}")">@invoice.InvoiceNo</a>
+                                            </td>
+                                            <td>@invoice.InvoiceDate.ToString("MMM d, yyyy")</td>
+                                            <td>@(invoice.DueDate?.ToString("MMM d, yyyy") ?? "—")</td>
+                                            <td>
+                                                <span class="as-status @(invoice.IsOverdue ? "as-overdue" : "")">
+                                                    @invoice.PaymentStatus
+                                                </span>
+                                            </td>
+                                            <td class="as-num">@Peso(invoice.TotalAmount)</td>
+                                            <td class="as-num">@Peso(invoice.AmountPaid)</td>
+                                            <td class="as-num @(invoice.IsOverdue ? "as-negative" : "as-balance")">@Peso(invoice.Balance)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </section>
+
+                <section class="as-card">
+                    <h2 class="as-card-title">Closed Invoices</h2>
+
+                    @if (statement.Invoices.Count(i => i.Balance == 0) == 0)
+                    {
+                        <p class="as-empty">No closed invoices for this account.</p>
+                    }
+                    else
+                    {
+                        <div class="as-table-scroll">
+                            <table class="as-table">
+                                <thead>
+                                    <tr>
+                                        <th>Invoice No</th>
+                                        <th>Date</th>
+                                        <th>Due Date</th>
+                                        <th>Status</th>
+                                        <th class="as-num">Total</th>
+                                        <th class="as-num">Paid</th>
+                                        <th class="as-num">Balance</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var invoice in statement.Invoices.Where(i => i.Balance == 0))
+                                    {
+                                        <tr>
+                                            <td>
+                                                <a class="as-link" href="@($"/invoices/{invoice.Id}")">@invoice.InvoiceNo</a>
+                                            </td>
+                                            <td>@invoice.InvoiceDate.ToString("MMM d, yyyy")</td>
+                                            <td>@(invoice.DueDate?.ToString("MMM d, yyyy") ?? "—")</td>
+                                            <td>
+                                                <span class="as-status as-paid">@invoice.PaymentStatus</span>
+                                            </td>
+                                            <td class="as-num">@Peso(invoice.TotalAmount)</td>
+                                            <td class="as-num">@Peso(invoice.AmountPaid)</td>
+                                            <td class="as-num as-zero">@Peso(invoice.Balance)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </section>
+            </div>
+
+            <aside class="as-side">
+                <section class="as-card">
+                    <h2 class="as-card-title">Payments</h2>
+
+                    @if (statement.Payments.Count == 0)
+                    {
+                        <p class="as-empty">No payments recorded for this account.</p>
+                    }
+                    else
+                    {
+                        <ul class="as-payment-list">
+                            @foreach (var payment in statement.Payments)
+                            {
+                                <li class="as-payment-row">
+                                    <div>
+                                        <span class="as-payment-amount">@Peso(payment.Amount)</span>
+                                        <span class="as-payment-meta">
+                                            @payment.PaymentNo · @payment.PaymentMethodText ·
+                                            @LocalDateTime(payment.PaidAt)
+                                        </span>
+                                    </div>
+                                    <a class="as-link as-receipt-link" href="@($"/receipts/{payment.Id}")">
+                                        View receipt
+                                    </a>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </section>
+            </aside>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int CustomerId { get; set; }
+
+    private AccountStatement? statement;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            statement = await CustomerService.GetAccountStatementAsync(CustomerId);
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static string Peso(decimal value) => $"\u20B1{value:N2}";
+
+    private static string LocalDateTime(DateTime value)
+    {
+        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
+        return local.ToString("MMM d, h:mm tt");
+    }
+}

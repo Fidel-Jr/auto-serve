@@ -18,7 +18,7 @@
                     </svg>
                     @BranchLabel
                 </span>
-                Pending purchase orders and stock adjustments, decided by the Owner or an Administrator.
+                Purchase orders, stock adjustments, estimate and POS discounts, invoice voids, and refunds raised in your branch. The Branch Manager decides, and a request you raised yourself can be self-approved and is flagged.
             </p>
         </div>
     </header>
@@ -36,9 +36,33 @@
             <span class="apv-stat-label">Stock adjustments</span>
             <strong class="apv-stat-value">@(stats?.StockAdjustments ?? 0)</strong>
         </section>
+        <section class="apv-stat">
+            <span class="apv-stat-label">POS discounts</span>
+            <strong class="apv-stat-value">@(stats?.PosDiscounts ?? 0)</strong>
+        </section>
+        <section class="apv-stat">
+            <span class="apv-stat-label">Invoice voids</span>
+            <strong class="apv-stat-value">@(stats?.Voids ?? 0)</strong>
+        </section>
+        <section class="apv-stat">
+            <span class="apv-stat-label">Invoice refunds</span>
+            <strong class="apv-stat-value">@(stats?.Refunds ?? 0)</strong>
+        </section>
     </div>
 
     <section class="apv-card">
+        <div class="apv-tabs" role="tablist" aria-label="Filter approvals by status">
+            @foreach (var tab in StatusTabs)
+            {
+                var active = statusFilter == tab.Status;
+                <button type="button" class="apv-tab @(active ? "is-active" : string.Empty)"
+                        role="tab" aria-selected="@active"
+                        @onclick="() => SelectStatusAsync(tab.Status)">
+                    @tab.Label
+                </button>
+            }
+        </div>
+
         <div class="apv-tabs" role="tablist" aria-label="Filter approvals by request type">
             @foreach (var tab in TypeTabs)
             {
@@ -142,6 +166,14 @@
                                 </td>
                                 <td>
                                     <span class="apv-type apv-type-@row.RequestType">@row.RequestTypeText</span>
+                                    @if (row.IsSelfApproved)
+                                    {
+                                        <span class="apv-muted">Self-approved</span>
+                                    }
+                                    @if (row.Status != ApprovalRequestStatus.Pending)
+                                    {
+                                        <span class="apv-muted">@StatusText(row.Status)</span>
+                                    }
                                 </td>
                                 <td class="apv-reference">
                                     <a class="apv-link" href="@row.OpenHref">@row.ReferenceLabel</a>
@@ -162,7 +194,7 @@
                                     {
                                         <button type="button" class="apv-btn apv-btn-primary apv-btn-sm"
                                                 @onclick="() => OpenDecision(row, false)">
-                                            Approve
+                                            @(row.IsOwnRequest ? "Self-approve" : "Approve")
                                         </button>
                                         <button type="button" class="apv-btn apv-btn-secondary apv-btn-sm"
                                                 @onclick="() => OpenDecision(row, true)">
@@ -171,7 +203,7 @@
                                     }
                                     else
                                     {
-                                        <span class="apv-muted">Your request</span>
+                                        <span class="apv-muted">@StatusText(row.Status)</span>
                                     }
                                 </td>
                             </tr>
@@ -201,7 +233,7 @@
             <div class="apv-modal-header">
                 <div>
                     <h2 id="approvalDecisionTitle" class="apv-modal-title">
-                        @(isRejecting ? "Reject request" : "Approve request")
+                        @(isRejecting ? "Reject request" : selected.IsOwnRequest ? "Self-approve request" : "Approve request")
                     </h2>
                     <p class="apv-modal-subtitle">@selected.ReferenceLabel — @selected.Detail</p>
                 </div>
@@ -231,6 +263,36 @@
                         Approving posts the stock movement and updates the quantity on hand.
                     </p>
                 }
+                @if (!isRejecting && selected.IsEstimateDiscount)
+                {
+                    <p class="apv-help">
+                        Approving lets the estimate with this large discount be sent to the customer.
+                    </p>
+                }
+                @if (!isRejecting && selected.IsPosDiscount)
+                {
+                    <p class="apv-help">
+                        Approving lets the sale proceed with this discount.
+                    </p>
+                }
+                @if (!isRejecting && selected.IsOwnRequest)
+                {
+                    <p class="apv-help">
+                        This request was raised by you. Approving it records a self-approved decision in the audit log.
+                    </p>
+                }
+                @if (!isRejecting && selected.IsVoid)
+                {
+                    <p class="apv-help">
+                        Approving marks the invoice as voided.
+                    </p>
+                }
+                @if (!isRejecting && selected.IsRefund)
+                {
+                    <p class="apv-help">
+                        Approving records a negative payment against the invoice and returns POS-sold items to stock.
+                    </p>
+                }
 
                 <div class="apv-field">
                     <label class="apv-label" for="decisionRemarks">
@@ -251,7 +313,7 @@
                         disabled="@isDeciding">Cancel</button>
                 <button type="button" class="apv-btn @(isRejecting ? "apv-btn-danger" : "apv-btn-primary")"
                         disabled="@isDeciding" @onclick="SubmitDecisionAsync">
-                    @(isDeciding ? "Saving..." : isRejecting ? "Reject request" : "Approve request")
+                    @(isDeciding ? "Saving..." : isRejecting ? "Reject request" : selected.IsOwnRequest ? "Self-approve request" : "Approve request")
                 </button>
             </div>
         </section>
@@ -261,11 +323,22 @@
 @code {
     private const int PageSize = 10;
 
+    private static readonly (int Status, string Label)[] StatusTabs =
+    {
+        (ApprovalRequestStatus.Pending, "Waiting"),
+        (ApprovalRequestStatus.Approved, "Approved"),
+        (ApprovalRequestStatus.Rejected, "Rejected")
+    };
+
     private static readonly (int? RequestType, string Label)[] TypeTabs =
     {
         (null, "All"),
         (ApprovalRequestTypes.PurchaseOrder, "Purchase orders"),
-        (ApprovalRequestTypes.StockAdjustment, "Stock adjustments")
+        (ApprovalRequestTypes.StockAdjustment, "Stock adjustments"),
+        (ApprovalRequestTypes.EstimateDiscount, "Estimate discounts"),
+        (ApprovalRequestTypes.POSDiscount, "POS discounts"),
+        (ApprovalRequestTypes.VoidInvoice, "Invoice voids"),
+        (ApprovalRequestTypes.Refund, "Invoice refunds")
     };
 
     private ApprovalInboxContext? context;
@@ -274,6 +347,7 @@
     private string search = string.Empty;
     private string branchFilter = string.Empty;
     private int? typeFilter;
+    private int statusFilter = ApprovalRequestStatus.Pending;
     private int page = 1;
     private bool isLoading = true;
     private string? errorMessage;
@@ -339,6 +413,19 @@
         await LoadAsync();
     }
 
+    private async Task SelectStatusAsync(int status)
+    {
+        if (statusFilter == status)
+        {
+            return;
+        }
+
+        statusFilter = status;
+        page = 1;
+        successMessage = null;
+        await LoadAsync();
+    }
+
     private async Task SelectTypeAsync(int? requestType)
     {
         if (typeFilter == requestType)
@@ -386,7 +473,8 @@
                 typeFilter,
                 search,
                 page,
-                PageSize));
+                PageSize,
+                statusFilter));
         }
         catch (Exception exception)
         {
@@ -445,9 +533,15 @@
             else
             {
                 await ApprovalsService.ApproveAsync(selected.Id, decisionRemarks);
-                successMessage = selected.IsPurchaseOrder
-                    ? $"Approved purchase request {selected.ReferenceLabel}."
-                    : $"Approved and posted the stock adjustment for {selected.ReferenceLabel}.";
+                successMessage = selected switch
+                {
+                    _ when selected.IsPurchaseOrder => $"Approved purchase request {selected.ReferenceLabel}.",
+                    _ when selected.IsStockAdjustment => $"Approved and posted the stock adjustment for {selected.ReferenceLabel}.",
+                    _ when selected.IsPosDiscount => $"Approved the POS discount for {selected.ReferenceLabel}.",
+                    _ when selected.IsVoid => $"Voided the invoice {selected.ReferenceLabel}.",
+                    _ when selected.IsRefund => $"Approved the refund for {selected.ReferenceLabel}.",
+                    _ => $"Approved the request for {selected.ReferenceLabel}."
+                };
             }
 
             selected = null;
@@ -464,6 +558,14 @@
     }
 
     private static string Peso(decimal value) => $"\u20B1{value:N2}";
+
+    private static string StatusText(int status) => status switch
+    {
+        ApprovalRequestStatus.Pending => "Waiting",
+        ApprovalRequestStatus.Approved => "Approved",
+        ApprovalRequestStatus.Rejected => "Rejected",
+        _ => "Unknown"
+    };
 
     private static string LocalDateTime(DateTime value)
     {

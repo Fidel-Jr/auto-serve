@@ -1,0 +1,464 @@
+@page "/reports/sales"
+@attribute [Authorize(Policy = Permissions.ReportsView)]
+@using AutoServe.Entities.Billing
+@using AutoServe.Services.Reports
+@using Microsoft.JSInterop
+@inject ISalesReportService SalesReportService
+@inject IJSRuntime JS
+
+<div class="sr-page">
+    <header class="sr-header">
+        <div>
+            <h1 class="sr-title">Sales &amp; receivables report</h1>
+            <p class="sr-subtitle">
+                @if (context is not null)
+                {
+                    <span class="sr-branch-chip">@context.BranchName (@context.BranchCode)</span>
+                }
+                <span>Billed revenue, collections by payment method, and open receivables.</span>
+            </p>
+        </div>
+
+        @if (context?.CanExport == true)
+        {
+            <button type="button" class="sr-btn sr-btn-secondary"
+                    disabled="@(isLoading || isExporting)" @onclick="ExportCsvAsync">
+                @(isExporting ? "Exporting..." : "Export CSV")
+            </button>
+        }
+    </header>
+
+    <section class="sr-card sr-filter-card">
+        <div class="sr-presets" role="group" aria-label="Date presets">
+            <button type="button" class="sr-preset @(activePreset == DatePreset.Today ? "is-active" : string.Empty)"
+                    @onclick="() => ApplyPresetAsync(DatePreset.Today)">Today</button>
+            <button type="button" class="sr-preset @(activePreset == DatePreset.ThisWeek ? "is-active" : string.Empty)"
+                    @onclick="() => ApplyPresetAsync(DatePreset.ThisWeek)">This week</button>
+            <button type="button" class="sr-preset @(activePreset == DatePreset.ThisMonth ? "is-active" : string.Empty)"
+                    @onclick="() => ApplyPresetAsync(DatePreset.ThisMonth)">This month</button>
+            <button type="button" class="sr-preset @(activePreset == DatePreset.Last30Days ? "is-active" : string.Empty)"
+                    @onclick="() => ApplyPresetAsync(DatePreset.Last30Days)">Last 30 days</button>
+        </div>
+
+        <div class="sr-filters">
+            @if (context?.CanSelectBranch == true)
+            {
+                <div class="sr-filter">
+                    <label class="sr-label" for="salesBranch">Branch</label>
+                    <select id="salesBranch" class="sr-input"
+                            @bind="branchFilter" @bind:after="ResetAndLoadAsync">
+                        <option value="">All branches</option>
+                        @foreach (var branch in context.Branches)
+                        {
+                            <option value="@branch.Id">@branch.Name (@branch.BranchCode)</option>
+                        }
+                    </select>
+                </div>
+            }
+
+            <div class="sr-filter">
+                <label class="sr-label" for="salesFrom">From</label>
+                <input id="salesFrom" class="sr-input" type="date"
+                       @bind="fromDate" @bind:after="OnCustomDateAsync" />
+            </div>
+
+            <div class="sr-filter">
+                <label class="sr-label" for="salesTo">To</label>
+                <input id="salesTo" class="sr-input" type="date"
+                       @bind="toDate" @bind:after="OnCustomDateAsync" />
+            </div>
+
+            <div class="sr-filter">
+                <label class="sr-label" for="salesSource">Source</label>
+                <select id="salesSource" class="sr-input"
+                        @bind="sourceFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="@SalesReportSourceFilter.All">All sources</option>
+                    <option value="@SalesReportSourceFilter.RepairOrder">Repair orders</option>
+                    <option value="@SalesReportSourceFilter.PosSale">POS sales</option>
+                </select>
+            </div>
+
+            <div class="sr-filter">
+                <label class="sr-label" for="salesStatus">Payment status</label>
+                <select id="salesStatus" class="sr-input"
+                        @bind="statusFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="">All statuses</option>
+                    <option value="@((int)InvoicePaymentStatus.Paid)">Paid</option>
+                    <option value="@((int)InvoicePaymentStatus.PartiallyPaid)">Partially paid</option>
+                    <option value="@((int)InvoicePaymentStatus.Unpaid)">Unpaid</option>
+                </select>
+            </div>
+        </div>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="sr-alert sr-alert-error" role="alert">@errorMessage</div>
+    }
+
+    @if (isLoading)
+    {
+        <div class="sr-card sr-empty" role="status">Loading sales report...</div>
+    }
+    else if (report is not null)
+    {
+        <div class="sr-stats">
+            <section class="sr-stat">
+                <span class="sr-stat-label">Net billed</span>
+                <strong class="sr-stat-value">@Peso(report.Summary.NetBilled)</strong>
+                <span class="sr-stat-note">
+                    Billed @Peso(report.Summary.Billed) − Refunds @Peso(report.Summary.Refunds)
+                </span>
+            </section>
+            <section class="sr-stat">
+                <span class="sr-stat-label">Net collected</span>
+                <strong class="sr-stat-value">@Peso(report.Summary.NetCollected)</strong>
+                <span class="sr-stat-note">
+                    Gross @Peso(report.Summary.GrossCollected) − Refunds @Peso(report.Summary.Refunds)
+                </span>
+            </section>
+            <section class="sr-stat">
+                <span class="sr-stat-label">Receivable (as of range end)</span>
+                <strong class="sr-stat-value @(report.Summary.Receivable > 0 ? "sr-warn" : string.Empty)">
+                    @Peso(report.Summary.Receivable)
+                </strong>
+                <span class="sr-stat-note">Unpaid &amp; partially paid invoice balances</span>
+            </section>
+            <section class="sr-stat">
+                <span class="sr-stat-label">RO vs. POS billed</span>
+                <strong class="sr-stat-value">@Peso(report.Summary.RepairOrderSales + report.Summary.PosSales)</strong>
+                <span class="sr-stat-note">
+                    @report.Summary.RepairOrderCount RO (@Peso(report.Summary.RepairOrderSales)) ·
+                    @report.Summary.PosCount POS (@Peso(report.Summary.PosSales))
+                </span>
+            </section>
+        </div>
+
+        @if (report.Summary.VoidedCount > 0 || report.Summary.RefundCount > 0)
+        {
+            <div class="sr-audit-note" role="status">
+                Period exclusions &amp; adjustments:
+                <strong>@report.Summary.VoidedCount voided invoice(s)</strong> (@Peso(report.Summary.VoidedAmount) excluded from billed)
+                and <strong>@report.Summary.RefundCount refund(s)</strong> (@Peso(report.Summary.Refunds) subtracted from net billed &amp; net collected).
+            </div>
+        }
+
+        <section class="sr-card sr-section-card">
+            <div class="sr-card-head">
+                <h2 class="sr-card-title">Revenue mix</h2>
+            </div>
+            <div class="sr-mix-grid">
+                <div class="sr-mix-item">
+                    <span class="sr-mix-label">Labor</span>
+                    <strong class="sr-mix-value">@Peso(report.RevenueMix.LaborSubtotal)</strong>
+                </div>
+                <div class="sr-mix-item">
+                    <span class="sr-mix-label">Repair order parts</span>
+                    <strong class="sr-mix-value">@Peso(report.RevenueMix.RepairOrderPartsSubtotal)</strong>
+                </div>
+                <div class="sr-mix-item">
+                    <span class="sr-mix-label">POS parts</span>
+                    <strong class="sr-mix-value">@Peso(report.RevenueMix.PosPartsSubtotal)</strong>
+                </div>
+                <div class="sr-mix-item">
+                    <span class="sr-mix-label">Discounts</span>
+                    <strong class="sr-mix-value sr-neg">−@Peso(report.RevenueMix.DiscountAmount)</strong>
+                </div>
+                <div class="sr-mix-item">
+                    <span class="sr-mix-label">VAT (12%)</span>
+                    <strong class="sr-mix-value">@Peso(report.RevenueMix.VatAmount)</strong>
+                </div>
+            </div>
+        </section>
+
+        <section class="sr-card sr-section-card">
+            <div class="sr-card-head">
+                <h2 class="sr-card-title">Collected by payment method</h2>
+            </div>
+            <div class="sr-table-scroll">
+                <table class="sr-table">
+                    <thead>
+                        <tr>
+                            <th>Branch</th>
+                            <th class="sr-num-col">Cash</th>
+                            <th class="sr-num-col">GCash</th>
+                            <th class="sr-num-col">Card</th>
+                            <th class="sr-num-col">Refunds</th>
+                            <th class="sr-num-col">Net collected</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in report.PaymentMethods)
+                        {
+                            <tr>
+                                <td class="sr-branch">
+                                    <strong>@row.BranchCode</strong>
+                                    <span>@row.BranchName</span>
+                                </td>
+                                <td class="sr-num">@Peso(row.CashCollected)</td>
+                                <td class="sr-num">@Peso(row.GCashCollected)</td>
+                                <td class="sr-num">@Peso(row.CardCollected)</td>
+                                <td class="sr-num @(row.Refunds < 0 ? "sr-neg" : string.Empty)">@Peso(row.Refunds)</td>
+                                <td class="sr-num"><strong>@Peso(row.NetCollected)</strong></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="sr-card sr-section-card">
+            <div class="sr-card-head">
+                <h2 class="sr-card-title">Sales &amp; receivables by branch</h2>
+            </div>
+            <div class="sr-table-scroll">
+                <table class="sr-table">
+                    <thead>
+                        <tr>
+                            <th>Branch</th>
+                            <th class="sr-num-col">RO</th>
+                            <th class="sr-num-col">POS</th>
+                            <th class="sr-num-col">Billed</th>
+                            <th class="sr-num-col">Refunds</th>
+                            <th class="sr-num-col">Net billed</th>
+                            <th class="sr-num-col">Net collected</th>
+                            <th class="sr-num-col">Receivable</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in report.Branches)
+                        {
+                            <tr>
+                                <td class="sr-branch">
+                                    <strong>@row.BranchCode</strong>
+                                    <span>@row.BranchName</span>
+                                </td>
+                                <td class="sr-num">@row.RepairOrderCount (@Peso(row.RepairOrderSales))</td>
+                                <td class="sr-num">@row.PosCount (@Peso(row.PosSales))</td>
+                                <td class="sr-num">@Peso(row.Billed)</td>
+                                <td class="sr-num">@Peso(row.Refunds)</td>
+                                <td class="sr-num"><strong>@Peso(row.NetBilled)</strong></td>
+                                <td class="sr-num">@Peso(row.NetCollected)</td>
+                                <td class="sr-num @(row.Receivable > 0 ? "sr-warn" : string.Empty)">@Peso(row.Receivable)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="sr-card sr-section-card">
+            <div class="sr-card-head">
+                <h2 class="sr-card-title">Invoices in period</h2>
+            </div>
+            <div class="sr-table-scroll">
+                <table class="sr-table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Reference</th>
+                            <th>Source</th>
+                            <th>Branch</th>
+                            <th>Customer</th>
+                            <th class="sr-num-col">Discount</th>
+                            <th class="sr-num-col">VAT</th>
+                            <th class="sr-num-col">Total</th>
+                            <th class="sr-num-col">Paid</th>
+                            <th class="sr-num-col">Balance</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (report.Transactions.Count == 0)
+                        {
+                            <tr>
+                                <td colspan="11" class="sr-empty">No invoices match these filters.</td>
+                            </tr>
+                        }
+                        else
+                        {
+                            @foreach (var item in report.Transactions)
+                            {
+                                <tr>
+                                    <td class="sr-date">@item.Date.ToString("MMM d, yyyy")</td>
+                                    <td>
+                                        <a class="sr-link" href="@item.Href">@item.ReferenceNo</a>
+                                    </td>
+                                    <td>@item.SourceType</td>
+                                    <td class="sr-branch">
+                                        <strong>@item.BranchCode</strong>
+                                        <span>@item.BranchName</span>
+                                    </td>
+                                    <td>@item.CustomerName</td>
+                                    <td class="sr-num">@Peso(item.DiscountAmount)</td>
+                                    <td class="sr-num">@Peso(item.VatAmount)</td>
+                                    <td class="sr-num"><strong>@Peso(item.TotalAmount)</strong></td>
+                                    <td class="sr-num">@Peso(item.AmountPaid)</td>
+                                    <td class="sr-num">@Peso(item.Balance)</td>
+                                    <td>@item.StatusText</td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="sr-footer">
+                <span>Showing @StartItem to @EndItem of @report.TotalTransactions entries</span>
+                <div class="sr-pager">
+                    <button type="button" class="sr-btn sr-btn-secondary sr-btn-sm"
+                            disabled="@(page <= 1 || isLoading)"
+                            @onclick="() => ChangePageAsync(-1)">Previous</button>
+                    <button type="button" class="sr-btn sr-btn-secondary sr-btn-sm"
+                            disabled="@(page >= TotalPages || isLoading)"
+                            @onclick="() => ChangePageAsync(1)">Next</button>
+                </div>
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    private const int PageSize = 15;
+
+    private enum DatePreset
+    {
+        Custom,
+        Today,
+        ThisWeek,
+        ThisMonth,
+        Last30Days
+    }
+
+    private SalesReportContext? context;
+    private SalesReportResult? report;
+    private DatePreset activePreset = DatePreset.Last30Days;
+    private string branchFilter = string.Empty;
+    private DateTime? fromDate = DateTime.Today.AddDays(-29);
+    private DateTime? toDate = DateTime.Today;
+    private SalesReportSourceFilter sourceFilter = SalesReportSourceFilter.All;
+    private string statusFilter = string.Empty;
+    private int page = 1;
+    private bool isLoading = true;
+    private bool isExporting;
+    private string? errorMessage;
+
+    private int? SelectedBranchId => int.TryParse(branchFilter, out var id) ? id : null;
+    private int? SelectedStatus => int.TryParse(statusFilter, out var s) ? s : null;
+    private int StartItem => report is null || report.TotalTransactions == 0 ? 0 : ((page - 1) * PageSize) + 1;
+    private int EndItem => report is null ? 0 : Math.Min(page * PageSize, report.TotalTransactions);
+    private int TotalPages => report is null || report.TotalTransactions == 0
+        ? 1
+        : (int)Math.Ceiling(report.TotalTransactions / (double)PageSize);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            context = await SalesReportService.GetContextAsync();
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task ApplyPresetAsync(DatePreset preset)
+    {
+        activePreset = preset;
+        var today = DateTime.Today;
+
+        (fromDate, toDate) = preset switch
+        {
+            DatePreset.Today => (today, today),
+            DatePreset.ThisWeek => (today.AddDays(-(((int)today.DayOfWeek + 6) % 7)), today),
+            DatePreset.ThisMonth => (new DateTime(today.Year, today.Month, 1), today),
+            _ => (today.AddDays(-29), today)
+        };
+
+        await ResetAndLoadAsync();
+    }
+
+    private async Task OnCustomDateAsync()
+    {
+        activePreset = DatePreset.Custom;
+        await ResetAndLoadAsync();
+    }
+
+    private async Task ResetAndLoadAsync()
+    {
+        page = 1;
+        await LoadAsync();
+    }
+
+    private async Task ChangePageAsync(int delta)
+    {
+        var target = page + delta;
+        if (target < 1 || target > TotalPages)
+        {
+            return;
+        }
+
+        page = target;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            report = await SalesReportService.GetReportAsync(BuildFilter());
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task ExportCsvAsync()
+    {
+        if (isExporting)
+        {
+            return;
+        }
+
+        isExporting = true;
+        errorMessage = null;
+
+        try
+        {
+            var bytes = await SalesReportService.ExportCsvAsync(BuildFilter());
+            var base64 = Convert.ToBase64String(bytes);
+            var fileName = $"autoserve-sales-{DateTime.Now:yyyyMMdd-HHmm}.csv";
+            await JS.InvokeVoidAsync("autoServeDownloadFile", fileName, "text/csv;charset=utf-8", base64);
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isExporting = false;
+        }
+    }
+
+    private SalesReportFilter BuildFilter() => new(
+        SelectedBranchId,
+        fromDate,
+        toDate,
+        page,
+        PageSize,
+        sourceFilter,
+        SelectedStatus);
+
+    private static string Peso(decimal value) => $"\u20B1{value:N2}";
+}

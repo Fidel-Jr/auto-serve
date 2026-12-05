@@ -1,0 +1,774 @@
+@page "/invoices/{Id:int}"
+@attribute [Authorize(Policy = Permissions.BillingView)]
+@using AutoServe.Entities.Billing
+@using AutoServe.Services.Billing
+@inject IInvoiceService InvoiceService
+@inject IPaymentService PaymentService
+@inject IRefundVoidService RefundVoidService
+@inject ICurrentUser CurrentUser
+@inject NavigationManager Navigation
+
+<div class="invd-page">
+    <nav class="invd-breadcrumb" aria-label="Breadcrumb">
+        <a href="/invoices">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15"
+                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 12H5M11 18l-6-6 6-6" />
+            </svg>
+            Back to invoices
+        </a>
+    </nav>
+
+    @if (isLoading)
+    {
+        <section class="invd-card invd-state" role="status">
+            <span class="invd-spinner" aria-hidden="true"></span>
+            <span>Loading invoice...</span>
+        </section>
+    }
+    else if (invoice is null)
+    {
+        <section class="invd-card invd-state">
+            <h1 class="invd-state-title">Invoice not found</h1>
+            <p>@(errorMessage ?? "This invoice may have been removed or belongs to another branch.")</p>
+            <a class="invd-btn invd-btn-secondary" href="/invoices">Back to invoices</a>
+        </section>
+    }
+    else
+    {
+        <header class="invd-header">
+            <div>
+                <div class="invd-title-row">
+                    <h1 class="invd-title">@invoice.InvoiceNo</h1>
+                    <span class="invd-status invd-status-@invoice.PaymentStatus">@invoice.PaymentStatusText</span>
+                    @if (invoice.PaymentStatus != (int)InvoicePaymentStatus.Paid &&
+                        invoice.PaymentStatus != (int)InvoicePaymentStatus.Voided)
+                    {
+                        <span class="invd-due-chip">@DueLabel(invoice)</span>
+                    }
+                </div>
+                <p class="invd-subtitle">
+                    @invoice.BranchName (@invoice.BranchCode) · Created @invoice.InvoiceDate.ToString("MMM d")
+                </p>
+            </div>
+
+            @if (invoice.CanRecordPayment &&
+                invoice.PaymentStatus != (int)InvoicePaymentStatus.Paid &&
+                invoice.PaymentStatus != (int)InvoicePaymentStatus.Voided)
+            {
+                <button type="button" class="invd-btn invd-btn-primary" @onclick="OpenPaymentDialog">
+                    Record payment
+                </button>
+            }
+
+            @if (CanRequestVoid)
+            {
+                <button type="button" class="invd-btn invd-btn-secondary" @onclick="OpenVoidDialog">
+                    Request void
+                </button>
+            }
+
+            @if (CanRequestRefund)
+            {
+                <button type="button" class="invd-btn invd-btn-secondary" @onclick="OpenRefundDialog">
+                    Request refund
+                </button>
+            }
+        </header>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="invd-alert" role="alert">@errorMessage</div>
+        }
+
+        @if (invoice.PaymentStatus == (int)InvoicePaymentStatus.Paid)
+        {
+            <div class="invd-banner invd-banner-paid" role="status">
+                This invoice is fully paid. Recorded payments are listed below.
+            </div>
+        }
+        else if (invoice.PaymentStatus == (int)InvoicePaymentStatus.Voided)
+        {
+            <div class="invd-banner invd-banner-voided" role="status">
+                This invoice was voided. No payment is due.
+            </div>
+        }
+        else
+        {
+            <div class="invd-banner" role="status">
+                Waiting for payment. Record a payment when the customer pays. Partial payments are allowed.
+            </div>
+        }
+
+        <div class="invd-layout">
+            <div class="invd-main">
+                <section class="invd-card">
+                    <h2 class="invd-card-title">Labor</h2>
+
+                    @if (invoice.LaborItems.Count == 0)
+                    {
+                        <p class="invd-empty">No labor lines on this invoice.</p>
+                    }
+                    else
+                    {
+                        <div class="invd-table-scroll">
+                            <table class="invd-table">
+                                <thead>
+                                    <tr>
+                                        <th>Service</th>
+                                        <th class="invd-num">Hours</th>
+                                        <th class="invd-num">Rate</th>
+                                        <th class="invd-num">Amount</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var item in invoice.LaborItems)
+                                    {
+                                        <tr>
+                                            <td class="invd-item-name">@item.Description</td>
+                                            <td class="invd-num">@item.Quantity.ToString("0.##")</td>
+                                            <td class="invd-num">@Peso(item.UnitPrice)</td>
+                                            <td class="invd-num">@Peso(item.LineTotal)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </section>
+
+                <section class="invd-card">
+                    <h2 class="invd-card-title">Parts</h2>
+
+                    @if (invoice.PartItems.Count == 0)
+                    {
+                        <p class="invd-empty">No parts on this invoice.</p>
+                    }
+                    else
+                    {
+                        <div class="invd-table-scroll">
+                            <table class="invd-table">
+                                <thead>
+                                    <tr>
+                                        <th>Part</th>
+                                        <th class="invd-num">Qty used</th>
+                                        <th class="invd-num">Unit price</th>
+                                        <th class="invd-num">Amount</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var item in invoice.PartItems)
+                                    {
+                                        <tr>
+                                            <td class="invd-item-name">@item.Description</td>
+                                            <td class="invd-num">@item.Quantity</td>
+                                            <td class="invd-num">@Peso(item.UnitPrice)</td>
+                                            <td class="invd-num">@Peso(item.LineTotal)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+
+                    <p class="invd-footnote">
+                        Parts are billed at the quantity actually used. Declined lines are not billed.
+                        Invoice lines cannot be edited.
+                    </p>
+                </section>
+
+                <section class="invd-card">
+                    <h2 class="invd-card-title">Payments</h2>
+
+                    @if (invoice.Payments.Count == 0)
+                    {
+                        <p class="invd-empty">No payments recorded yet.</p>
+                    }
+                    else
+                    {
+                        <ul class="invd-payment-list">
+                            @foreach (var payment in invoice.Payments)
+                            {
+                                <li class="invd-payment-row">
+                                    <div>
+                                        <span class="invd-payment-amount">@Peso(payment.Amount)</span>
+                                        <span class="invd-payment-meta">
+                                            @payment.PaymentNo · @payment.PaymentMethodText ·
+                                            @LocalDateTime(payment.PaidAt) · @payment.ReceivedByName
+                                            @if (!string.IsNullOrWhiteSpace(payment.ReferenceNumber))
+                                            {
+                                                <span> · Ref @payment.ReferenceNumber</span>
+                                            }
+                                        </span>
+                                    </div>
+                                    <a class="invd-link invd-receipt-link" href="@($"/receipts/{payment.Id}")">
+                                        View receipt
+                                    </a>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </section>
+
+                <section class="invd-card">
+                    <h2 class="invd-card-title">History</h2>
+                    <div class="invd-history">
+                        <span class="invd-history-label">Invoice created</span>
+                        <span class="invd-history-meta">
+                            @LocalDateTime(invoice.CreatedAt) · @invoice.CreatedByName
+                        </span>
+                    </div>
+                </section>
+            </div>
+
+            <aside class="invd-side">
+                <section class="invd-card">
+                    <h2 class="invd-card-title">Totals</h2>
+
+                    <dl class="invd-totals">
+                        <div class="invd-total-row">
+                            <dt>Subtotal</dt>
+                            <dd>@Peso(invoice.LaborSubtotal + invoice.PartsSubtotal)</dd>
+                        </div>
+                        @if (invoice.DiscountAmount > 0m)
+                        {
+                            <div class="invd-total-row">
+                                <dt>Discount (@DiscountPercent(invoice)%)</dt>
+                                <dd>- @Peso(invoice.DiscountAmount)</dd>
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(invoice.DiscountReason))
+                            {
+                                <div class="invd-total-reason">
+                                    Reason: @invoice.DiscountReason (from approved estimate)
+                                </div>
+                            }
+                        }
+                        <div class="invd-total-row">
+                            <dt>Net amount</dt>
+                            <dd>@Peso(invoice.NetAmount)</dd>
+                        </div>
+                        <div class="invd-total-row">
+                            <dt>VAT @invoice.VatRate.ToString("0.##")%</dt>
+                            <dd>@Peso(invoice.VatAmount)</dd>
+                        </div>
+                        <div class="invd-total-row invd-total-strong">
+                            <dt>Total</dt>
+                            <dd>@Peso(invoice.TotalAmount)</dd>
+                        </div>
+                        <div class="invd-total-row">
+                            <dt>Paid</dt>
+                            <dd>@Peso(invoice.AmountPaid)</dd>
+                        </div>
+                        <div class="invd-total-row invd-total-balance">
+                            <dt>Balance</dt>
+                            <dd>@Peso(invoice.Balance)</dd>
+                        </div>
+                    </dl>
+                </section>
+
+                <section class="invd-card">
+                    <h2 class="invd-card-title">Customer and job</h2>
+
+                    <dl class="invd-details">
+                        <div class="invd-detail">
+                            <dt>Customer</dt>
+                            <dd>
+                                @invoice.CustomerName
+                                @if (invoice.IsCompany)
+                                {
+                                    <span class="invd-tag-company">Company</span>
+                                }
+                                <span class="invd-detail-meta">@invoice.CustomerNo</span>
+                            </dd>
+                        </div>
+                        <div class="invd-detail">
+                            <dt>Vehicle</dt>
+                            <dd>@invoice.VehicleDescription · @invoice.VehiclePlate</dd>
+                        </div>
+                        <div class="invd-detail">
+                            <dt>Repair order</dt>
+                            <dd>
+                                <a class="invd-link" href="@($"/repair-orders/{invoice.RepairOrderId}")">
+                                    @invoice.RoNumber
+                                </a>
+                            </dd>
+                        </div>
+                        <div class="invd-detail">
+                            <dt>Estimate</dt>
+                            <dd>@(invoice.EstimateNo ?? "—")</dd>
+                        </div>
+                        <div class="invd-detail">
+                            <dt>Completed</dt>
+                            <dd>
+                                @(invoice.RepairOrderCompletedAt is DateTime completed
+                                    ? completed.ToString("MMM d")
+                                    : "—")
+                            </dd>
+                        </div>
+                        <div class="invd-detail">
+                            <dt>Created by</dt>
+                            <dd>@invoice.CreatedByName</dd>
+                        </div>
+                        <div class="invd-detail">
+                            <dt>Due date</dt>
+                            <dd>@(invoice.DueDate is DateOnly due ? due.ToString("MMM d, yyyy") : "Pay now")</dd>
+                        </div>
+                    </dl>
+                </section>
+            </aside>
+        </div>
+    }
+
+    @if (showPaymentDialog && invoice is not null)
+    {
+        <div class="invd-modal-backdrop" @onclick="ClosePaymentDialog"></div>
+        <section class="invd-modal" role="dialog" aria-modal="true" aria-labelledby="recordPaymentTitle">
+            <div class="invd-modal-header">
+                <div>
+                    <h2 id="recordPaymentTitle" class="invd-modal-title">Record payment</h2>
+                    <p class="invd-modal-subtitle">
+                        @invoice.InvoiceNo · Balance @Peso(invoice.Balance)
+                    </p>
+                </div>
+                <button type="button" class="invd-modal-close" aria-label="Close"
+                        @onclick="ClosePaymentDialog">
+                    &times;
+                </button>
+            </div>
+
+            <div class="invd-modal-body">
+                @if (!string.IsNullOrWhiteSpace(paymentError))
+                {
+                    <div class="invd-alert" role="alert">@paymentError</div>
+                }
+
+                <div class="invd-field">
+                    <label class="invd-label" for="paymentMethod">Payment method</label>
+                    <select id="paymentMethod" class="invd-input" @bind="selectedPaymentMethod"
+                            @bind:after="OnPaymentMethodChanged">
+                        <option value="@((int)PaymentMethod.Cash)">Cash</option>
+                        <option value="@((int)PaymentMethod.GCash)">GCash</option>
+                        <option value="@((int)PaymentMethod.Card)">Card</option>
+                        @if (invoice?.DueDate.HasValue == true)
+                        {
+                            <option value="@((int)PaymentMethod.OnAccount)">On Account</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="invd-field">
+                    <label class="invd-label" for="paymentAmount">Amount</label>
+                    <input id="paymentAmount" class="invd-input" type="number" min="0.01"
+                           step="0.01" max="@invoice.Balance.ToString("0.##")"
+                           @bind="paymentAmount" @bind:event="oninput" />
+                    <p class="invd-help">
+                        Partial payments are allowed. The amount cannot be more than the balance.
+                    </p>
+                </div>
+
+                @if (selectedPaymentMethod == (int)PaymentMethod.Cash)
+                {
+                    <div class="invd-field">
+                        <label class="invd-label" for="amountTendered">Amount tendered</label>
+                        <input id="amountTendered" class="invd-input" type="number" min="0"
+                               step="0.01" @bind="amountTendered" @bind:event="oninput" />
+                        <p class="invd-help">
+                            Change given: <strong>@Peso(ChangeGiven)</strong>
+                        </p>
+                    </div>
+                }
+                else if (selectedPaymentMethod != (int)PaymentMethod.OnAccount)
+                {
+                    <div class="invd-field">
+                        <label class="invd-label" for="paymentReference">Reference number</label>
+                        <input id="paymentReference" class="invd-input" type="text" maxlength="50"
+                               @bind="referenceNumber" @bind:event="oninput" />
+                        <p class="invd-help">
+                            Required for @(selectedPaymentMethod == (int)PaymentMethod.GCash ? "GCash" : "card") payments.
+                        </p>
+                    </div>
+                }
+            </div>
+
+            <div class="invd-modal-actions">
+                <button type="button" class="invd-btn invd-btn-secondary"
+                        @onclick="ClosePaymentDialog">
+                    Cancel
+                </button>
+                <button type="button" class="invd-btn invd-btn-primary"
+                        disabled="@(isRecording || !CanSubmitPayment)"
+                        @onclick="RecordPaymentAsync">
+                    @(isRecording ? "Recording..." : "Record payment")
+                </button>
+            </div>
+        </section>
+    }
+
+    @if (showVoidDialog && invoice is not null)
+    {
+        <div class="invd-modal-backdrop" @onclick="CloseVoidDialog"></div>
+        <section class="invd-modal" role="dialog" aria-modal="true" aria-labelledby="voidTitle">
+            <div class="invd-modal-header">
+                <div>
+                    <h2 id="voidTitle" class="invd-modal-title">Request void</h2>
+                    <p class="invd-modal-subtitle">
+                        @invoice.InvoiceNo · Total @Peso(invoice.TotalAmount)
+                    </p>
+                </div>
+                <button type="button" class="invd-modal-close" aria-label="Close"
+                        @onclick="CloseVoidDialog">&times;</button>
+            </div>
+
+            <div class="invd-modal-body">
+                @if (!string.IsNullOrWhiteSpace(voidError))
+                {
+                    <div class="invd-alert" role="alert">@voidError</div>
+                }
+
+                <div class="invd-field">
+                    <label class="invd-label" for="voidReason">Reason <span class="invd-required">Required</span></label>
+                    <textarea id="voidReason" class="invd-input invd-textarea" rows="3"
+                              placeholder="Why is this invoice being voided?"
+                              @bind="voidReason" @bind:event="oninput"></textarea>
+                    <p class="invd-help">
+                        A void is only possible when no payment has been recorded. Nothing is changed until
+                        a Branch Manager approves the request.
+                    </p>
+                </div>
+
+                <div class="invd-modal-actions">
+                    <button type="button" class="invd-btn invd-btn-secondary"
+                            @onclick="CloseVoidDialog">Cancel</button>
+                    <button type="button" class="invd-btn invd-btn-primary"
+                            disabled="@(isRequestingVoid || string.IsNullOrWhiteSpace(voidReason))"
+                            @onclick="RequestVoidAsync">
+                        @(isRequestingVoid ? "Requesting..." : "Request void")
+                    </button>
+                </div>
+            </div>
+        </section>
+    }
+
+    @if (showRefundDialog && invoice is not null)
+    {
+        <div class="invd-modal-backdrop" @onclick="CloseRefundDialog"></div>
+        <section class="invd-modal" role="dialog" aria-modal="true" aria-labelledby="refundTitle">
+            <div class="invd-modal-header">
+                <div>
+                    <h2 id="refundTitle" class="invd-modal-title">Request refund</h2>
+                    <p class="invd-modal-subtitle">
+                        @invoice.InvoiceNo · Amount paid @Peso(invoice.AmountPaid)
+                    </p>
+                </div>
+                <button type="button" class="invd-modal-close" aria-label="Close"
+                        @onclick="CloseRefundDialog">&times;</button>
+            </div>
+
+            <div class="invd-modal-body">
+                @if (!string.IsNullOrWhiteSpace(refundError))
+                {
+                    <div class="invd-alert" role="alert">@refundError</div>
+                }
+
+                <div class="invd-field">
+                    <label class="invd-label" for="refundAmount">Amount <span class="invd-required">Required</span></label>
+                    <input id="refundAmount" class="invd-input" type="number" min="0.01"
+                           step="0.01" max="@MaxRefundAmount.ToString("0.##")"
+                           @bind="refundAmount" @bind:event="oninput" />
+                    <p class="invd-help">
+                        The refund cannot be more than the amount paid of @Peso(MaxRefundAmount).
+                    </p>
+                </div>
+
+                <div class="invd-field">
+                    <label class="invd-label" for="refundReason">Reason <span class="invd-required">Required</span></label>
+                    <textarea id="refundReason" class="invd-input invd-textarea" rows="3"
+                              placeholder="Why is this invoice being refunded?"
+                              @bind="refundReason" @bind:event="oninput"></textarea>
+                    <p class="invd-help">
+                        A negative refund payment is recorded and stock is returned for POS items.
+                        Nothing is changed until the Branch Manager approves.
+                    </p>
+                </div>
+
+                <div class="invd-modal-actions">
+                    <button type="button" class="invd-btn invd-btn-secondary"
+                            @onclick="CloseRefundDialog">Cancel</button>
+                    <button type="button" class="invd-btn invd-btn-primary"
+                            disabled="@(isRequestingRefund || refundAmount is not > 0m ||
+                                refundAmount > MaxRefundAmount || string.IsNullOrWhiteSpace(refundReason))"
+                            @onclick="RequestRefundAsync">
+                        @(isRequestingRefund ? "Requesting..." : "Request refund")
+                    </button>
+                </div>
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private InvoiceDetailView? invoice;
+    private bool isLoading = true;
+    private string? errorMessage;
+    private bool showPaymentDialog;
+    private bool isRecording;
+    private string? paymentError;
+    private int selectedPaymentMethod = (int)PaymentMethod.Cash;
+    private decimal? paymentAmount;
+    private decimal? amountTendered;
+    private string? referenceNumber;
+
+    private bool showVoidDialog;
+    private bool showRefundDialog;
+    private bool isRequestingVoid;
+    private bool isRequestingRefund;
+    private string? voidReason;
+    private decimal? refundAmount;
+    private string? refundReason;
+    private string? voidError;
+    private string? refundError;
+
+    private bool CanRequestVoid =>
+        CurrentUser.HasPermission(Permissions.BillingRequestVoid) &&
+        invoice is not null &&
+        invoice.PaymentStatus != (int)InvoicePaymentStatus.Voided &&
+        invoice.PaymentStatus != (int)InvoicePaymentStatus.Paid &&
+        invoice.AmountPaid == 0m;
+
+    private bool CanRequestRefund =>
+        CurrentUser.HasPermission(Permissions.BillingRequestRefund) &&
+        invoice is not null &&
+        invoice.PaymentStatus != (int)InvoicePaymentStatus.Voided &&
+        invoice.AmountPaid > 0m;
+
+    private decimal MaxRefundAmount => invoice?.AmountPaid ?? 0m;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            invoice = await InvoiceService.GetDetailAsync(Id);
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private decimal ChangeGiven =>
+        paymentAmount is decimal amount && amountTendered is decimal tendered
+            ? Math.Max(0m, Math.Round(tendered - amount, 2, MidpointRounding.AwayFromZero))
+            : 0m;
+
+    private bool CanSubmitPayment =>
+        invoice is not null &&
+        paymentAmount is decimal amount &&
+        amount > 0m &&
+        amount <= invoice.Balance &&
+        (selectedPaymentMethod != (int)PaymentMethod.Cash ||
+            (amountTendered is decimal tendered && tendered >= amount)) &&
+        (selectedPaymentMethod is (int)PaymentMethod.Cash or (int)PaymentMethod.OnAccount ||
+            !string.IsNullOrWhiteSpace(referenceNumber));
+
+    private void OpenPaymentDialog()
+    {
+        paymentError = null;
+        selectedPaymentMethod = (int)PaymentMethod.Cash;
+        paymentAmount = invoice?.Balance;
+        amountTendered = invoice?.Balance;
+        referenceNumber = null;
+        showPaymentDialog = true;
+    }
+
+    private void ClosePaymentDialog()
+    {
+        if (isRecording)
+        {
+            return;
+        }
+
+        showPaymentDialog = false;
+    }
+
+    private void OnPaymentMethodChanged()
+    {
+        paymentError = null;
+        referenceNumber = null;
+    }
+
+    private async Task RecordPaymentAsync()
+    {
+        if (invoice is null || !CanSubmitPayment)
+        {
+            return;
+        }
+
+        isRecording = true;
+        paymentError = null;
+
+        try
+        {
+            var result = await PaymentService.RecordAsync(new RecordPaymentRequest(
+                invoice.Id,
+                selectedPaymentMethod,
+                paymentAmount!.Value,
+                referenceNumber,
+                selectedPaymentMethod == (int)PaymentMethod.Cash ? amountTendered : null));
+
+            Navigation.NavigateTo($"/receipts/{result.PaymentId}");
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            paymentError = exception.Message;
+        }
+        finally
+        {
+            isRecording = false;
+        }
+    }
+
+    private void OpenVoidDialog()
+    {
+        voidError = null;
+        voidReason = null;
+        showVoidDialog = true;
+    }
+
+    private void CloseVoidDialog()
+    {
+        if (isRequestingVoid)
+        {
+            return;
+        }
+
+        showVoidDialog = false;
+    }
+
+    private async Task RequestVoidAsync()
+    {
+        if (invoice is null || string.IsNullOrWhiteSpace(voidReason))
+        {
+            return;
+        }
+
+        isRequestingVoid = true;
+        voidError = null;
+
+        try
+        {
+            await RefundVoidService.RequestVoidAsync(invoice.Id, voidReason!.Trim());
+            showVoidDialog = false;
+            await ReloadAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            voidError = exception.Message;
+        }
+        finally
+        {
+            isRequestingVoid = false;
+        }
+    }
+
+    private void OpenRefundDialog()
+    {
+        refundError = null;
+        refundAmount = invoice?.AmountPaid;
+        refundReason = null;
+        showRefundDialog = true;
+    }
+
+    private void CloseRefundDialog()
+    {
+        if (isRequestingRefund)
+        {
+            return;
+        }
+
+        showRefundDialog = false;
+    }
+
+    private async Task RequestRefundAsync()
+    {
+        if (invoice is null || refundAmount is not > 0m ||
+            refundAmount > MaxRefundAmount || string.IsNullOrWhiteSpace(refundReason))
+        {
+            return;
+        }
+
+        isRequestingRefund = true;
+        refundError = null;
+
+        try
+        {
+            await RefundVoidService.RequestRefundAsync(
+                invoice.Id, refundAmount.Value, refundReason!.Trim());
+            showRefundDialog = false;
+            await ReloadAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            refundError = exception.Message;
+        }
+        finally
+        {
+            isRequestingRefund = false;
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        invoice = await InvoiceService.GetDetailAsync(Id);
+    }
+
+    private static string DueLabel(InvoiceDetailView invoice)
+    {
+        if (invoice.IsOverdue && invoice.DueDate is DateOnly due)
+        {
+            var days = Math.Max(0, DateOnly.FromDateTime(DateTime.UtcNow).DayNumber - due.DayNumber);
+            return $"Overdue {days} day(s)";
+        }
+
+        if (invoice.DueDate is DateOnly dueDate && dueDate > invoice.InvoiceDate)
+        {
+            return $"Due {dueDate:MMM d}";
+        }
+
+        return "Pay now";
+    }
+
+    private static string DiscountPercent(InvoiceDetailView invoice)
+    {
+        var subtotal = invoice.LaborSubtotal + invoice.PartsSubtotal;
+
+        if (subtotal <= 0m || invoice.DiscountAmount <= 0m)
+        {
+            return "0";
+        }
+
+        return Math.Round(invoice.DiscountAmount / subtotal * 100m, 2).ToString("0.##");
+    }
+
+    private static string Peso(decimal value) => $"\u20B1{value:N2}";
+
+    private static string LocalDateTime(DateTime value)
+    {
+        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
+        return local.ToString("MMM d, h:mm tt");
+    }
+}

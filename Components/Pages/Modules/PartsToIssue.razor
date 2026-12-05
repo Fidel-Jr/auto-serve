@@ -58,39 +58,147 @@
 
     <section class="pti-card">
         <div class="pti-tabs" role="tablist" aria-label="Parts to issue filters">
-            <button type="button" class="pti-tab @(activeTab == PartsIssueTab.All ? "pti-tab-active" : "")"
-                    role="tab" aria-selected="@(activeTab == PartsIssueTab.All)"
+            <button type="button" class="pti-tab @(!showHistory && activeTab == PartsIssueTab.All ? "pti-tab-active" : "")"
+                    role="tab" aria-selected="@(!showHistory && activeTab == PartsIssueTab.All)"
                     @onclick="() => SelectTabAsync(PartsIssueTab.All)">
                 All lines <span class="pti-tab-count">@TabCount(PartsIssueTab.All)</span>
             </button>
-            <button type="button" class="pti-tab @(activeTab == PartsIssueTab.Ready ? "pti-tab-active" : "")"
-                    role="tab" aria-selected="@(activeTab == PartsIssueTab.Ready)"
+            <button type="button" class="pti-tab @(!showHistory && activeTab == PartsIssueTab.Ready ? "pti-tab-active" : "")"
+                    role="tab" aria-selected="@(!showHistory && activeTab == PartsIssueTab.Ready)"
                     @onclick="() => SelectTabAsync(PartsIssueTab.Ready)">
                 Ready to issue <span class="pti-tab-count">@TabCount(PartsIssueTab.Ready)</span>
             </button>
-            <button type="button" class="pti-tab @(activeTab == PartsIssueTab.NeedsPurchase ? "pti-tab-active" : "")"
-                    role="tab" aria-selected="@(activeTab == PartsIssueTab.NeedsPurchase)"
+            <button type="button" class="pti-tab @(!showHistory && activeTab == PartsIssueTab.NeedsPurchase ? "pti-tab-active" : "")"
+                    role="tab" aria-selected="@(!showHistory && activeTab == PartsIssueTab.NeedsPurchase)"
                     @onclick="() => SelectTabAsync(PartsIssueTab.NeedsPurchase)">
                 Needs purchase <span class="pti-tab-count">@TabCount(PartsIssueTab.NeedsPurchase)</span>
             </button>
+            <button type="button" class="pti-tab @(showHistory ? "pti-tab-active" : "")"
+                    role="tab" aria-selected="@showHistory"
+                    @onclick="SelectHistoryTabAsync">
+                Issued history
+                @if (historyPage is not null)
+                {
+                    <span class="pti-tab-count">@historyPage.TotalCount</span>
+                }
+            </button>
         </div>
 
-        <div class="pti-search-wrap">
-            <label class="pti-label" for="partsIssueSearch">Search</label>
-            <div class="pti-search">
-                <svg class="pti-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
-                     fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
-                     stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="11" cy="11" r="6.5" />
-                    <path d="M15.8 15.8 21 21" />
-                </svg>
-                <input id="partsIssueSearch" class="pti-input pti-search-input" type="search"
-                       placeholder="RO number, customer, plate or part"
-                       @bind="search" @bind:event="oninput" @bind:after="ResetAndLoadAsync" />
+        <div class="pti-search-wrap @(showHistory ? "pti-filters-row" : "")">
+            <div class="pti-search-col">
+                <label class="pti-label" for="partsIssueSearch">Search</label>
+                <div class="pti-search">
+                    <svg class="pti-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5" />
+                        <path d="M15.8 15.8 21 21" />
+                    </svg>
+                    <input id="partsIssueSearch" class="pti-input pti-search-input" type="search"
+                           placeholder="@(showHistory ? "RO number, customer, part, technician or issuer" : "RO number, customer, plate or part")"
+                           @bind="search" @bind:event="oninput" @bind:after="ResetAndLoadAsync" />
+                </div>
             </div>
+
+            @if (showHistory)
+            {
+                <div class="pti-date-col">
+                    <label class="pti-label" for="historyFrom">From</label>
+                    <input id="historyFrom" class="pti-input" type="date"
+                           @bind="historyFromDate" @bind:after="ResetAndLoadAsync" />
+                </div>
+                <div class="pti-date-col">
+                    <label class="pti-label" for="historyTo">To</label>
+                    <input id="historyTo" class="pti-input" type="date"
+                           @bind="historyToDate" @bind:after="ResetAndLoadAsync" />
+                </div>
+            }
         </div>
 
-        <div class="pti-table-scroll">
+        @if (showHistory)
+        {
+            <div class="pti-table-scroll">
+                <table class="pti-table">
+                    <thead>
+                        <tr>
+                            <th>Issued at</th>
+                            <th>Repair order</th>
+                            <th>Customer and vehicle</th>
+                            <th>Part</th>
+                            <th class="pti-num">Qty issued</th>
+                            <th>Issued to</th>
+                            <th>Issued by</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (isLoading || historyPage is null)
+                        {
+                            <tr>
+                                <td colspan="7" class="pti-empty" role="status">
+                                    <span class="pti-loading">
+                                        <span class="pti-spinner" aria-hidden="true"></span>
+                                        <span>Loading issued parts history...</span>
+                                    </span>
+                                </td>
+                            </tr>
+                        }
+                        else if (historyPage.Items.Count == 0)
+                        {
+                            <tr>
+                                <td colspan="7" class="pti-empty">
+                                    No issued parts match these filters.
+                                </td>
+                            </tr>
+                        }
+                        else
+                        {
+                            @foreach (var item in historyPage.Items)
+                            {
+                                <tr>
+                                    <td class="pti-ro">
+                                        <strong>@LocalDate(item.IssuedAt)</strong>
+                                        <span class="pti-ro-status">@LocalTime(item.IssuedAt)</span>
+                                    </td>
+                                    <td class="pti-ro">
+                                        <a class="pti-ro-link" href="@($"/repair-orders/{item.RepairOrderId}")">@item.RoNumber</a>
+                                    </td>
+                                    <td class="pti-customer">
+                                        <strong>@item.CustomerName</strong>
+                                        <span>@item.VehiclePlate</span>
+                                    </td>
+                                    <td class="pti-part">
+                                        <strong>@item.PartDescription</strong>
+                                        <span class="pti-part-meta">@item.PartNo</span>
+                                    </td>
+                                    <td class="pti-num">
+                                        <span class="pti-issued-pill">@item.QuantityIssued</span>
+                                        <span class="pti-part-meta">After: @item.QuantityAfter</span>
+                                    </td>
+                                    <td class="pti-technician">@item.TechnicianName</td>
+                                    <td class="pti-technician">@item.IssuedByName</td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="pti-footer">
+                <span>Showing @HistoryStart to @HistoryEnd of @(historyPage?.TotalCount ?? 0) issued entries</span>
+                <div class="pti-pager">
+                    <button type="button" class="pti-btn pti-btn-secondary pti-btn-sm"
+                            disabled="@(historyPage is null || historyPageNumber <= 1 || isLoading)"
+                            @onclick="() => ChangeHistoryPageAsync(-1)">Previous</button>
+                    <span class="pti-page-info">Page @(historyPageNumber) of @HistoryTotalPages</span>
+                    <button type="button" class="pti-btn pti-btn-secondary pti-btn-sm"
+                            disabled="@(historyPage is null || historyPageNumber >= HistoryTotalPages || isLoading)"
+                            @onclick="() => ChangeHistoryPageAsync(1)">Next</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="pti-table-scroll">
             <table class="pti-table">
                 <thead>
                     <tr>
@@ -187,6 +295,7 @@
         <div class="pti-footer">
             <span>Showing @(queue?.Items.Count ?? 0) of @(queue?.Stats.LinesToIssue ?? 0) lines</span>
         </div>
+        }
     </section>
 
     @if (selectedRow is not null)
@@ -273,16 +382,33 @@
 </div>
 
 @code {
+    private const int HistoryPageSize = 20;
+
     private PartsIssueTab activeTab = PartsIssueTab.All;
+    private bool showHistory;
     private PartsIssueQueueContext? queue;
+    private PartsIssuedHistoryPage? historyPage;
     private PartsIssueQueueRow? selectedRow;
     private string search = string.Empty;
+    private DateTime? historyFromDate;
+    private DateTime? historyToDate;
+    private int historyPageNumber = 1;
     private int issueQuantity;
     private int selectedTechnicianId;
     private bool isLoading = true;
     private bool isIssuing;
     private string? errorMessage;
     private string? successMessage;
+
+    private int HistoryStart => historyPage is null || historyPage.TotalCount == 0
+        ? 0
+        : ((historyPageNumber - 1) * HistoryPageSize) + 1;
+    private int HistoryEnd => historyPage is null
+        ? 0
+        : Math.Min(historyPageNumber * HistoryPageSize, historyPage.TotalCount);
+    private int HistoryTotalPages => historyPage is null || historyPage.TotalCount == 0
+        ? 1
+        : (int)Math.Ceiling(historyPage.TotalCount / (double)HistoryPageSize);
 
     private string BranchLabel => queue is null
         ? "this branch"
@@ -305,19 +431,46 @@
 
     private async Task SelectTabAsync(PartsIssueTab tab)
     {
-        if (activeTab == tab)
+        if (!showHistory && activeTab == tab)
         {
             return;
         }
 
+        showHistory = false;
         activeTab = tab;
+        successMessage = null;
+        await LoadAsync();
+    }
+
+    private async Task SelectHistoryTabAsync()
+    {
+        if (showHistory)
+        {
+            return;
+        }
+
+        showHistory = true;
+        historyPageNumber = 1;
         successMessage = null;
         await LoadAsync();
     }
 
     private async Task ResetAndLoadAsync()
     {
+        historyPageNumber = 1;
         successMessage = null;
+        await LoadAsync();
+    }
+
+    private async Task ChangeHistoryPageAsync(int delta)
+    {
+        var target = historyPageNumber + delta;
+        if (target < 1 || target > HistoryTotalPages)
+        {
+            return;
+        }
+
+        historyPageNumber = target;
         await LoadAsync();
     }
 
@@ -328,12 +481,26 @@
 
         try
         {
-            queue = await PartsIssue.GetQueueAsync(new PartsIssueQueueFilter(search, activeTab));
+            if (showHistory)
+            {
+                historyPage = await PartsIssue.GetIssuedHistoryAsync(new PartsIssuedHistoryFilter(
+                    search,
+                    historyFromDate,
+                    historyToDate,
+                    historyPageNumber,
+                    HistoryPageSize));
+            }
+            else
+            {
+                queue = await PartsIssue.GetQueueAsync(new PartsIssueQueueFilter(search, activeTab));
+            }
         }
         catch (Exception exception)
         {
             System.Diagnostics.Debug.WriteLine(exception);
-            errorMessage = "Approved parts could not be loaded. Please try again.";
+            errorMessage = showHistory
+                ? "Issued parts history could not be loaded. Please try again."
+                : "Approved parts could not be loaded. Please try again.";
         }
         finally
         {
@@ -409,6 +576,18 @@
         {
             isIssuing = false;
         }
+    }
+
+    private static string LocalDate(DateTime value)
+    {
+        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
+        return local.Date == DateTime.Today ? "Today" : local.ToString("MMM d, yyyy");
+    }
+
+    private static string LocalTime(DateTime value)
+    {
+        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
+        return local.ToString("h:mm tt");
     }
 
     private static string StockClass(PartsIssueStockLevel level) => level switch

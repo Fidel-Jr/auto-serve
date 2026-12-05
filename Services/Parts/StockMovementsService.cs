@@ -178,8 +178,7 @@ public sealed class StockMovementsService : IStockMovementsService
 
     private static readonly string[] ApproverRoles =
     {
-        RoleNames.Administrator,
-        "Owner"
+        RoleNames.BranchManager
     };
 
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;

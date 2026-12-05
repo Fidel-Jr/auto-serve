@@ -1,11 +1,327 @@
 @page "/admin/roles"
 @attribute [Authorize(Policy = Permissions.RolesView)]
+@using AutoServe.Services.Auth
+@inject IUserRoleAdminService AdminService
+@inject ICurrentUser CurrentUser
 
-<ModulePlaceholder Title="Roles"
-                   Description="Roles and permission assignments.">
-    <div class="d-flex flex-wrap gap-2">
-        <button type="button" class="btn btn-primary">Create role</button>
-        <button type="button" class="btn btn-outline-secondary">Edit role</button>
-        <button type="button" class="btn btn-outline-secondary">Assign permissions</button>
-    </div>
-</ModulePlaceholder>
+<div class="ar-page">
+    <header class="ar-header">
+        <div>
+            <h1 class="ar-title">Roles and permissions</h1>
+            <p class="ar-subtitle">
+                Select a role below to review or update its module permissions.
+            </p>
+        </div>
+
+        <div class="ar-header-actions">
+            <a class="ar-btn ar-btn-secondary" href="/admin/users">Back to users</a>
+            @if (canCreate)
+            {
+                <button type="button" class="ar-btn ar-btn-primary" @onclick="OpenCreateRole">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                         fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 5v14M5 12h14" />
+                    </svg>
+                    Create role
+                </button>
+            }
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="ar-alert ar-alert-error" role="alert">@errorMessage</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(successMessage))
+    {
+        <div class="ar-alert ar-alert-success" role="status">@successMessage</div>
+    }
+
+    @if (isLoading)
+    {
+        <div class="ar-card ar-empty" role="status">Loading roles...</div>
+    }
+    else
+    {
+        <div class="ar-role-grid">
+            @foreach (var role in roles)
+            {
+                var isSelected = selectedRole?.Id == role.Id;
+                <button type="button" class="ar-role-card @(isSelected ? "is-selected" : string.Empty)"
+                        @onclick="() => SelectRoleAsync(role)">
+                    <div>
+                        <div class="ar-role-head">
+                            <h2 class="ar-role-name">@role.Name</h2>
+                            <span class="ar-role-tag">@(role.IsSystem ? "System" : "Custom")</span>
+                        </div>
+                        <p class="ar-role-desc">@role.Description</p>
+                    </div>
+                    <div class="ar-role-meta">
+                        <span>@role.UserCount @(role.UserCount == 1 ? "user" : "users")</span>
+                        <span>@role.PermissionCount permissions</span>
+                    </div>
+                </button>
+            }
+        </div>
+    }
+
+    @if (selectedRole is not null)
+    {
+        <section class="ar-card">
+            <div class="ar-matrix-head">
+                <div>
+                    <h2 class="ar-matrix-title">@selectedRole.Name permissions</h2>
+                    <p class="ar-matrix-sub">@selectedRole.Description</p>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    @if (canEdit)
+                    {
+                        <button type="button" class="ar-btn ar-btn-secondary ar-btn-sm"
+                                @onclick="() => OpenEditRole(selectedRole)">
+                            Edit role
+                        </button>
+                        <button type="button" class="ar-btn ar-btn-primary ar-btn-sm"
+                                disabled="@isSaving" @onclick="SavePermissionsAsync">
+                            @(isSaving ? "Saving..." : "Save permissions")
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <div class="ar-table-scroll">
+                <table class="ar-table">
+                    <thead>
+                        <tr>
+                            <th>Permission</th>
+                            <th>Description</th>
+                            <th class="ar-check-col">Assigned</th>
+                            <th class="ar-check-col">Requires approval</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var group in permissionDrafts.GroupBy(p => p.Module))
+                        {
+                            <tr class="ar-module-row">
+                                <td colspan="4">@group.Key</td>
+                            </tr>
+                            @foreach (var perm in group)
+                            {
+                                <tr>
+                                    <td><strong>@perm.Code</strong></td>
+                                    <td>@perm.Description</td>
+                                    <td class="ar-check-cell">
+                                        <input type="checkbox" disabled="@(!canEdit)" @bind="perm.IsAssigned" />
+                                    </td>
+                                    <td class="ar-check-cell">
+                                        <input type="checkbox" disabled="@(!canEdit || !perm.IsAssigned)" @bind="perm.RequiresOwnerApproval" />
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+
+    @if (showRoleModal)
+    {
+        <div class="ar-modal-backdrop" @onclick="CloseRoleModal"></div>
+        <section class="ar-modal" role="dialog" aria-modal="true" aria-labelledby="roleModalTitle">
+            <div class="ar-modal-header">
+                <h2 id="roleModalTitle" class="ar-modal-title">@(editingRoleId is null ? "Create role" : "Edit role")</h2>
+                <button type="button" class="ar-modal-close" aria-label="Close" @onclick="CloseRoleModal">&times;</button>
+            </div>
+            <div class="ar-modal-body">
+                @if (!string.IsNullOrWhiteSpace(modalError))
+                {
+                    <div class="ar-alert ar-alert-error" role="alert">@modalError</div>
+                }
+                <div class="ar-field">
+                    <label class="ar-label" for="mRoleName">Role name</label>
+                    <input id="mRoleName" class="ar-input" maxlength="50"
+                           disabled="@editingRoleIsSystem" @bind="newRoleName" />
+                </div>
+                <div class="ar-field">
+                    <label class="ar-label" for="mRoleDesc">Description</label>
+                    <textarea id="mRoleDesc" class="ar-input ar-textarea" rows="3" maxlength="255" @bind="newRoleDesc"></textarea>
+                </div>
+            </div>
+            <div class="ar-modal-actions">
+                <button type="button" class="ar-btn ar-btn-secondary" disabled="@isSaving" @onclick="CloseRoleModal">Cancel</button>
+                <button type="button" class="ar-btn ar-btn-primary" disabled="@isSaving" @onclick="SaveRoleAsync">
+                    @(isSaving ? "Saving..." : editingRoleId is null ? "Create role" : "Save changes")
+                </button>
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    private sealed class PermissionDraft
+    {
+        public int PermissionId { get; init; }
+        public string Code { get; init; } = string.Empty;
+        public string Module { get; init; } = string.Empty;
+        public string Description { get; init; } = string.Empty;
+        public bool IsAssigned { get; set; }
+        public bool RequiresOwnerApproval { get; set; }
+    }
+
+    private IReadOnlyList<AdminRoleRow> roles = Array.Empty<AdminRoleRow>();
+    private AdminRoleRow? selectedRole;
+    private List<PermissionDraft> permissionDrafts = new();
+    private bool isLoading = true;
+    private bool isSaving;
+    private string? errorMessage;
+    private string? successMessage;
+    private bool canCreate;
+    private bool canEdit;
+
+    private bool showRoleModal;
+    private int? editingRoleId;
+    private bool editingRoleIsSystem;
+    private string newRoleName = string.Empty;
+    private string newRoleDesc = string.Empty;
+    private string? modalError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        canCreate = CurrentUser.HasPermission(Permissions.RolesCreate);
+        canEdit = CurrentUser.HasPermission(Permissions.RolesEdit);
+        await LoadRolesAsync();
+    }
+
+    private async Task LoadRolesAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            roles = await AdminService.GetRolesAsync();
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task SelectRoleAsync(AdminRoleRow role)
+    {
+        selectedRole = role;
+        successMessage = null;
+        errorMessage = null;
+
+        try
+        {
+            var rows = await AdminService.GetRolePermissionsAsync(role.Id);
+            permissionDrafts = rows.Select(r => new PermissionDraft
+            {
+                PermissionId = r.PermissionId,
+                Code = r.Code,
+                Module = r.Module,
+                Description = r.Description,
+                IsAssigned = r.IsAssigned,
+                RequiresOwnerApproval = r.RequiresOwnerApproval
+            }).ToList();
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+    }
+
+    private async Task SavePermissionsAsync()
+    {
+        if (selectedRole is null || isSaving) return;
+        isSaving = true;
+        errorMessage = null;
+        successMessage = null;
+
+        try
+        {
+            var assignments = permissionDrafts
+                .Select(d => new RolePermissionAssignment(d.PermissionId, d.IsAssigned, d.RequiresOwnerApproval))
+                .ToList();
+
+            await AdminService.SaveRolePermissionsAsync(selectedRole.Id, assignments);
+            successMessage = $"Permissions updated for {selectedRole.Name}.";
+            await LoadRolesAsync();
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void OpenCreateRole()
+    {
+        editingRoleId = null;
+        editingRoleIsSystem = false;
+        newRoleName = string.Empty;
+        newRoleDesc = string.Empty;
+        modalError = null;
+        showRoleModal = true;
+    }
+
+    private void OpenEditRole(AdminRoleRow role)
+    {
+        editingRoleId = role.Id;
+        editingRoleIsSystem = role.IsSystem;
+        newRoleName = role.Name;
+        newRoleDesc = role.Description;
+        modalError = null;
+        showRoleModal = true;
+    }
+
+    private void CloseRoleModal()
+    {
+        if (!isSaving) showRoleModal = false;
+    }
+
+    private async Task SaveRoleAsync()
+    {
+        if (isSaving) return;
+        isSaving = true;
+        modalError = null;
+
+        try
+        {
+            if (editingRoleId is null)
+            {
+                await AdminService.CreateRoleAsync(newRoleName, newRoleDesc);
+                successMessage = $"Role '{newRoleName}' created.";
+            }
+            else
+            {
+                await AdminService.UpdateRoleAsync(editingRoleId.Value, newRoleName, newRoleDesc);
+                successMessage = $"Role '{newRoleName}' updated.";
+            }
+
+            showRoleModal = false;
+            await LoadRolesAsync();
+            if (editingRoleId is int id)
+            {
+                selectedRole = roles.FirstOrDefault(r => r.Id == id);
+            }
+        }
+        catch (Exception exception)
+        {
+            modalError = exception.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+}

@@ -1,4 +1,4 @@
-using AutoServe.Data;
+﻿using AutoServe.Data;
 using AutoServe.Entities;
 using AutoServe.Entities.Auth;
 using AutoServe.Entities.Part;
@@ -23,10 +23,10 @@ public sealed class ApprovalsInboxTests
         await using var db = database.CreateContext();
         var (seed, order, admin, _, _) = await SeedInboxAsync(db);
 
-        var service = CreateService(database, AsAdmin(seed, admin));
+        var service = CreateService(database, AsManager(seed, admin));
         var page = await service.GetPendingAsync(new ApprovalInboxFilter(null, null, null, 1, 10));
 
-        Assert.Equal(2, page.TotalCount);
+        Assert.Equal(3, page.TotalCount);
 
         var purchaseOrder = Assert.Single(page.Items, row => row.IsPurchaseOrder);
         Assert.Equal("PO-MAIN-0001", purchaseOrder.ReferenceLabel);
@@ -39,6 +39,10 @@ public sealed class ApprovalsInboxTests
         Assert.Contains("Adjustment -2", stockAdjustment.Detail);
         Assert.Equal(400m, stockAdjustment.Amount);
         Assert.True(stockAdjustment.CanDecide);
+
+        var estimateDiscount = Assert.Single(page.Items, row => row.IsEstimateDiscount);
+        Assert.Equal("Estimate discount", estimateDiscount.RequestTypeText);
+        Assert.Equal(300m, estimateDiscount.Amount);
 
         var stats = await service.GetStatsAsync(null);
         Assert.Equal(2, stats.Total);
@@ -69,10 +73,11 @@ public sealed class ApprovalsInboxTests
             null,
             1,
             10));
-        Assert.Equal(2, branchFiltered.TotalCount);
+        Assert.Equal(3, branchFiltered.TotalCount);
 
         var context = await service.GetContextAsync();
-        Assert.True(context.CanSelectBranch);
+        Assert.False(context.CanSelectBranch);
+        Assert.Equal(seed.Branch.Id, Assert.Single(context.Branches).Id);
 
         Assert.Equal((int)PurchaseOrderStatus.PendingApproval, order.Status);
     }
@@ -96,17 +101,18 @@ public sealed class ApprovalsInboxTests
         var posted = await stockService.PostAsync(new StockMovementRequest(
             seed.Branch.Id,
             part.Id,
-            MovementType.StockIn,
-            60));
+            MovementType.Adjustment,
+            60,
+            Reason: "Overflow recount"));
 
         Assert.True(posted.RequiresApproval);
 
         var approval = await db.ApprovalRequests.SingleAsync(request =>
             request.RequestType == ApprovalRequestTypes.StockAdjustment &&
             request.Status == ApprovalRequestStatus.Pending &&
-            request.Reason.StartsWith("StockIn"));
+            request.Reason == "Overflow recount");
 
-        var service = CreateService(database, AsAdmin(seed, admin));
+        var service = CreateService(database, AsManager(seed, admin));
         await service.ApproveAsync(approval.Id, "Checked against the count sheet");
 
         await using var verify = database.CreateContext();
@@ -122,7 +128,7 @@ public sealed class ApprovalsInboxTests
         Assert.Equal(admin.Id, stored.DecidedBy);
         Assert.Equal("Checked against the count sheet", stored.DecisionRemarks);
 
-        var stats = await CreateService(database, AsAdmin(seed, admin)).GetStatsAsync(null);
+        var stats = await CreateService(database, AsManager(seed, admin)).GetStatsAsync(null);
         Assert.Equal(2, stats.Total);
         Assert.Equal(1, stats.PurchaseOrders);
         Assert.Equal(1, stats.StockAdjustments);
@@ -135,7 +141,7 @@ public sealed class ApprovalsInboxTests
         await using var db = database.CreateContext();
         var (seed, firstOrder, admin, _, _) = await SeedInboxAsync(db);
 
-        var service = CreateService(database, AsAdmin(seed, admin));
+        var service = CreateService(database, AsManager(seed, admin));
         var firstApproval = await db.ApprovalRequests.SingleAsync(request =>
             request.RequestType == ApprovalRequestTypes.PurchaseOrder);
 
@@ -177,7 +183,7 @@ public sealed class ApprovalsInboxTests
     }
 
     [Fact]
-    public async Task RequesterCannotDecideOwnRequest()
+    public async Task BranchManagerMayDecideOwnRequest_AndItIsMarkedSelfApproved()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         await using var db = database.CreateContext();
@@ -186,12 +192,9 @@ public sealed class ApprovalsInboxTests
         db.ApprovalRequests.Add(new ApprovalRequest
         {
             BranchId = seed.Branch.Id,
-            RequestType = ApprovalRequestTypes.StockAdjustment,
-            ReferenceType = (int)StockReferenceType.None,
-            ReferenceId = 0,
-            PartId = null,
-            MovementType = (int)MovementType.Adjustment,
-            QuantityChange = -2,
+            RequestType = ApprovalRequestTypes.EstimateDiscount,
+            ReferenceType = ApprovalReferenceTypes.Estimate,
+            ReferenceId = 2,
             Amount = 600m,
             Reason = "Own request",
             RequestedBy = admin.Id,
@@ -201,47 +204,48 @@ public sealed class ApprovalsInboxTests
 
         var own = await db.ApprovalRequests.SingleAsync(request => request.Reason == "Own request");
 
-        var service = CreateService(database, AsAdmin(seed, admin));
+        var service = CreateService(database, AsManager(seed, admin));
 
         var page = await service.GetPendingAsync(new ApprovalInboxFilter(null, null, "Own request", 1, 10));
         var row = Assert.Single(page.Items);
-        Assert.False(row.CanDecide);
+        Assert.True(row.CanDecide);
+        Assert.True(row.IsOwnRequest);
 
-        var approve = await Assert.ThrowsAsync<UnauthorizedAccessException>(
-            () => service.ApproveAsync(own.Id, null));
-        Assert.Contains("cannot decide your own", approve.Message);
+        await service.ApproveAsync(own.Id, null);
 
-        var reject = await Assert.ThrowsAsync<UnauthorizedAccessException>(
-            () => service.RejectAsync(own.Id, "No"));
-        Assert.Contains("cannot decide your own", reject.Message);
+        await using var verify = database.CreateContext();
+        var stored = await verify.ApprovalRequests.SingleAsync(request => request.Id == own.Id);
+        Assert.Equal(ApprovalRequestStatus.Approved, stored.Status);
+        Assert.True(stored.IsSelfApproved);
+        Assert.Equal(admin.Id, stored.DecidedBy);
     }
 
     [Fact]
-    public async Task BranchManagersAndOtherRolesAreBlocked()
+    public async Task AdministratorIsBlockedFromApprovals()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         await using var db = database.CreateContext();
         var (seed, _, _, _, _) = await SeedInboxAsync(db);
 
-        var branchManager = CreateService(database, new FakeCurrentUser
+        var administrator = CreateService(database, new FakeCurrentUser
         {
             UserId = seed.User.Id,
             BranchId = seed.Branch.Id,
-            RoleName = RoleNames.BranchManager
+            RoleName = RoleNames.Administrator
         });
 
         var error = await Assert.ThrowsAsync<UnauthorizedAccessException>(
-            () => branchManager.GetPendingAsync(new ApprovalInboxFilter(null, null, null, 1, 10)));
+            () => administrator.GetPendingAsync(new ApprovalInboxFilter(null, null, null, 1, 10)));
 
-        Assert.Contains("Only the Owner or an Administrator", error.Message);
+        Assert.Contains("Only a Branch Manager", error.Message);
     }
 
-    private static FakeCurrentUser AsAdmin(SeedData seed, User admin) =>
+    private static FakeCurrentUser AsManager(SeedData seed, User admin) =>
         new()
         {
             UserId = admin.Id,
             BranchId = seed.Branch.Id,
-            RoleName = RoleNames.Administrator
+            RoleName = RoleNames.BranchManager
         };
 
     private static ApprovalsService CreateService(
@@ -255,14 +259,15 @@ public sealed class ApprovalsInboxTests
                 database.CreateFactory(),
                 currentUser,
                 new DocumentNumberService(database.CreateFactory()),
-                new StockService(database.CreateFactory(), currentUser)));
+                new StockService(database.CreateFactory(), currentUser)),
+            new FakeRefundVoidService());
 
     private static async Task<(SeedData Seed, PurchaseOrderEntity Order, User Admin, User Requester, PartEntity Part)> SeedInboxAsync(
         AppDbContext db)
     {
         var seed = await Seed.CreateCoreAsync(db);
         var requester = await AddUserAsync(db, seed, "Test Requester", RoleNames.InventoryStaff);
-        var admin = await AddUserAsync(db, seed, "Test Owner", RoleNames.Administrator);
+        var admin = await AddUserAsync(db, seed, "Test Manager", RoleNames.BranchManager);
         var part = await AddPartAsync(db, seed.Branch.Id, "PAD-001", "Brake pad set", 200m);
         var supplier = await AddSupplierAsync(db);
 

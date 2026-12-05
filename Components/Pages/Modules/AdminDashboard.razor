@@ -1,0 +1,399 @@
+@using AutoServe.Services.Dashboard
+@inject IAdminDashboardService AdminDashboardService
+
+<div class="adm-page">
+    <header class="adm-header">
+        <div>
+            <h1 class="adm-title">Company dashboard</h1>
+            <p class="adm-subtitle">
+                Read-only company oversight across all branches.
+                @if (dashboard is not null)
+                {
+                    <span class="adm-updated">Last updated @LocalDateTime(dashboard.LastUpdatedAt)</span>
+                }
+            </p>
+        </div>
+
+        <div class="adm-range" role="group" aria-label="Date range">
+            <button type="button" class="adm-range-btn @(selectedRange == DashboardDateRange.Today ? "is-active" : string.Empty)"
+                    disabled="@isLoading" @onclick="() => SelectRangeAsync(DashboardDateRange.Today)">
+                Today
+            </button>
+            <button type="button" class="adm-range-btn @(selectedRange == DashboardDateRange.ThisWeek ? "is-active" : string.Empty)"
+                    disabled="@isLoading" @onclick="() => SelectRangeAsync(DashboardDateRange.ThisWeek)">
+                This week
+            </button>
+            <button type="button" class="adm-range-btn @(selectedRange == DashboardDateRange.ThisMonth ? "is-active" : string.Empty)"
+                    disabled="@isLoading" @onclick="() => SelectRangeAsync(DashboardDateRange.ThisMonth)">
+                This month
+            </button>
+        </div>
+    </header>
+
+    @if (isLoading && dashboard is null)
+    {
+        <div class="adm-card adm-empty" role="status">Loading the company dashboard...</div>
+    }
+    else if (errorMessage is not null)
+    {
+        <div class="adm-alert adm-alert-error" role="alert">@errorMessage</div>
+    }
+    else if (dashboard is not null)
+    {
+        <div class="adm-stats">
+            <section class="adm-stat">
+                <span class="adm-stat-label">Billed (@RangeLabel)</span>
+                <strong class="adm-stat-value">@Peso(dashboard.Totals.BilledAmount)</strong>
+                <span class="adm-stat-note">Invoice totals incl. VAT, net of voids &amp; refunds</span>
+            </section>
+            <section class="adm-stat">
+                <span class="adm-stat-label">Collected (@RangeLabel)</span>
+                <strong class="adm-stat-value">@Peso(dashboard.Totals.CollectedAmount)</strong>
+                <span class="adm-stat-note">Payments received, net of refunds</span>
+            </section>
+            <section class="adm-stat">
+                <span class="adm-stat-label">Open repair orders</span>
+                <strong class="adm-stat-value">@dashboard.Totals.OpenRepairOrders</strong>
+                <span class="adm-stat-note">@dashboard.Totals.CompletedInRange completed @RangeLabel.ToLowerInvariant()</span>
+            </section>
+            <section class="adm-stat">
+                <span class="adm-stat-label">Outstanding receivables</span>
+                <strong class="adm-stat-value">@Peso(dashboard.Totals.OutstandingBalance)</strong>
+                <span class="adm-stat-note @(dashboard.Totals.OverdueBalance > 0 ? "is-warn" : string.Empty)">
+                    @(dashboard.Totals.OverdueInvoiceCount > 0
+                        ? $"{Peso(dashboard.Totals.OverdueBalance)} overdue ({dashboard.Totals.OverdueInvoiceCount})"
+                        : $"{dashboard.Totals.UnpaidInvoiceCount} open invoice(s)")
+                </span>
+            </section>
+            <section class="adm-stat">
+                <span class="adm-stat-label">Low-stock parts</span>
+                <strong class="adm-stat-value @(dashboard.Totals.LowStockCount > 0 ? "is-warn" : string.Empty)">
+                    @dashboard.Totals.LowStockCount
+                </strong>
+                <span class="adm-stat-note">At or below reorder level</span>
+            </section>
+            <section class="adm-stat">
+                <span class="adm-stat-label">Waiting for managers</span>
+                <strong class="adm-stat-value @(dashboard.Totals.WaitingForManagers > 0 ? "is-warn" : string.Empty)">
+                    @dashboard.Totals.WaitingForManagers
+                </strong>
+                <span class="adm-stat-note">
+                    @WaitingSummary(dashboard.Totals) · @dashboard.Totals.SelfApprovedThisWeek self-approved this week
+                </span>
+            </section>
+        </div>
+
+        <div class="adm-mid-grid">
+            <section class="adm-card">
+                <header class="adm-card-head">
+                    <div>
+                        <h2 class="adm-card-title">Billed &amp; collected</h2>
+                        <p class="adm-card-sub">
+                            @(selectedRange == DashboardDateRange.Today ? "Last 7 days" : RangeLabel)
+                        </p>
+                    </div>
+                    <a class="adm-viewall" href="/reports/sales">View all</a>
+                </header>
+
+                <div class="adm-trend">
+                    @{
+                        var maxTrend = Math.Max(1m, dashboard.Trend.SelectMany(p => new[] { p.Billed, p.Collected }).DefaultIfEmpty(0m).Max());
+                    }
+                    @foreach (var point in dashboard.Trend)
+                    {
+                        var billedPct = (int)Math.Round(Math.Max(0m, point.Billed) * 100m / maxTrend);
+                        var collectedPct = (int)Math.Round(Math.Max(0m, point.Collected) * 100m / maxTrend);
+                        <div class="adm-trend-col" title="@point.Label — Billed @Peso(point.Billed), Collected @Peso(point.Collected)">
+                            <div class="adm-trend-bars">
+                                <span class="adm-trend-bar is-billed" style="height:@(billedPct)%"></span>
+                                <span class="adm-trend-bar is-collected" style="height:@(collectedPct)%"></span>
+                            </div>
+                            <span class="adm-trend-label">@point.Label</span>
+                        </div>
+                    }
+                </div>
+                <div class="adm-legend">
+                    <span><i class="adm-swatch is-billed"></i> Billed</span>
+                    <span><i class="adm-swatch is-collected"></i> Collected</span>
+                </div>
+            </section>
+
+            <section class="adm-card">
+                <header class="adm-card-head">
+                    <div>
+                        <h2 class="adm-card-title">Open repair orders by stage</h2>
+                        <p class="adm-card-sub">@dashboard.Totals.OpenRepairOrders open across all branches</p>
+                    </div>
+                    <a class="adm-viewall" href="/repair-orders">View all</a>
+                </header>
+
+                <div class="adm-stages">
+                    @foreach (var stage in dashboard.Stages)
+                    {
+                        var width = dashboard.Totals.OpenRepairOrders == 0
+                            ? 0
+                            : (int)Math.Round(stage.Count * 100d / dashboard.Totals.OpenRepairOrders);
+                        <div class="adm-stage-row @(stage.IsBottleneck && stage.Count > 0 ? "is-bottleneck" : string.Empty)">
+                            <div class="adm-stage-label">
+                                <span>@stage.Label</span>
+                                <strong>@stage.Count</strong>
+                            </div>
+                            <div class="adm-stage-track">
+                                <span class="adm-stage-fill @(stage.IsBottleneck ? "is-bottleneck" : string.Empty)"
+                                      style="width:@(width)%"></span>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </section>
+        </div>
+
+        <section class="adm-section">
+            <div class="adm-section-head">
+                <h2 class="adm-section-title">Branches</h2>
+                <span class="adm-section-count">
+                    Sorted by billed revenue · @dashboard.Branches.Count @(dashboard.Branches.Count == 1 ? "branch" : "branches")
+                </span>
+            </div>
+
+            @if (dashboard.Branches.Count == 0)
+            {
+                <div class="adm-card adm-empty">No branches configured yet.</div>
+            }
+            else
+            {
+                <div class="adm-branch-grid">
+                    @foreach (var branch in dashboard.Branches)
+                    {
+                        <article class="adm-branch-card @(!branch.IsActive ? "is-inactive" : string.Empty)">
+                            <header class="adm-branch-head">
+                                <div>
+                                    <span class="adm-branch-code">@branch.BranchCode</span>
+                                    <h3 class="adm-branch-name">@branch.Name</h3>
+                                </div>
+                                <span class="adm-status @(branch.IsActive ? "is-active" : "is-inactive")">
+                                    @(branch.IsActive ? "Active" : "Inactive")
+                                </span>
+                            </header>
+
+                            <dl class="adm-metrics">
+                                <div class="adm-metric">
+                                    <dt>Billed</dt>
+                                    <dd>@Peso(branch.BilledAmount)</dd>
+                                </div>
+                                <div class="adm-metric">
+                                    <dt>Collected</dt>
+                                    <dd>@Peso(branch.CollectedAmount)</dd>
+                                </div>
+                                <div class="adm-metric">
+                                    <dt>Open ROs</dt>
+                                    <dd>
+                                        @branch.OpenRepairOrders
+                                        @if (branch.AwaitingPartsCount > 0)
+                                        {
+                                            <small class="adm-metric-note">(@branch.AwaitingPartsCount awaiting parts)</small>
+                                        }
+                                    </dd>
+                                </div>
+                                <div class="adm-metric">
+                                    <dt>Outstanding</dt>
+                                    <dd>@Peso(branch.OutstandingBalance)</dd>
+                                </div>
+                                <div class="adm-metric">
+                                    <dt>Low stock</dt>
+                                    <dd class="@(branch.LowStockCount > 0 ? "is-warn" : string.Empty)">@branch.LowStockCount</dd>
+                                </div>
+                                <div class="adm-metric">
+                                    <dt>Waiting for managers</dt>
+                                    <dd class="@(branch.WaitingForManagers > 0 ? "is-warn" : string.Empty)">@branch.WaitingForManagers</dd>
+                                </div>
+                            </dl>
+                        </article>
+                    }
+                </div>
+            }
+        </section>
+
+        <div class="adm-bottom-grid">
+            <section class="adm-card">
+                <header class="adm-card-head">
+                    <div>
+                        <h2 class="adm-card-title">Company accounts at risk</h2>
+                        <p class="adm-card-sub">Overdue or near credit limit</p>
+                    </div>
+                    <a class="adm-viewall" href="/company-accounts">View all</a>
+                </header>
+
+                @if (dashboard.AccountsAtRisk.Count == 0)
+                {
+                    <p class="adm-list-empty">No company accounts are overdue or near limit.</p>
+                }
+                else
+                {
+                    <ul class="adm-list">
+                        @foreach (var acct in dashboard.AccountsAtRisk)
+                        {
+                            <li class="adm-list-item">
+                                <div>
+                                    <strong class="adm-list-title">@acct.Name</strong>
+                                    <span class="adm-list-meta">
+                                        @acct.CustomerNo
+                                        @if (acct.CreditLimit is > 0m)
+                                        {
+                                            <text> · Limit @Peso(acct.CreditLimit.Value)</text>
+                                        }
+                                    </span>
+                                </div>
+                                <div class="adm-list-right">
+                                    <strong class="adm-list-amount @(acct.OverdueAmount > 0 ? "is-warn" : string.Empty)">
+                                        @Peso(acct.Balance)
+                                    </strong>
+                                    @if (acct.OverdueAmount > 0)
+                                    {
+                                        <span class="adm-list-meta is-warn">@Peso(acct.OverdueAmount) overdue</span>
+                                    }
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+
+            <section class="adm-card">
+                <header class="adm-card-head">
+                    <div>
+                        <h2 class="adm-card-title">Low stock</h2>
+                        <p class="adm-card-sub">Parts at or below reorder level</p>
+                    </div>
+                    <a class="adm-viewall" href="/low-stock">View all</a>
+                </header>
+
+                @if (dashboard.LowStockItems.Count == 0)
+                {
+                    <p class="adm-list-empty">All active parts are above reorder level.</p>
+                }
+                else
+                {
+                    <ul class="adm-list">
+                        @foreach (var item in dashboard.LowStockItems)
+                        {
+                            <li class="adm-list-item">
+                                <div>
+                                    <strong class="adm-list-title">@item.PartName</strong>
+                                    <span class="adm-list-meta">@item.PartNo · @item.BranchCode</span>
+                                </div>
+                                <span class="adm-stock-pill @(item.QuantityOnHand <= 0 ? "is-out" : "is-low")">
+                                    @item.QuantityOnHand / @item.ReorderLevel
+                                </span>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+
+            <section class="adm-card">
+                <header class="adm-card-head">
+                    <div>
+                        <h2 class="adm-card-title">Recent exceptions</h2>
+                        <p class="adm-card-sub">Discounts, voids, refunds &amp; adjustments</p>
+                    </div>
+                    <a class="adm-viewall" href="/oversight">View all</a>
+                </header>
+
+                @if (dashboard.RecentExceptions.Count == 0)
+                {
+                    <p class="adm-list-empty">No recent approval exceptions.</p>
+                }
+                else
+                {
+                    <ul class="adm-list">
+                        @foreach (var ex in dashboard.RecentExceptions)
+                        {
+                            <li class="adm-list-item">
+                                <div>
+                                    <strong class="adm-list-title">@ex.RequestTypeText</strong>
+                                    <span class="adm-list-meta">
+                                        @ex.BranchCode · @ex.StatusText@(ex.IsSelfApproved ? " (Self-approved)" : string.Empty)
+                                    </span>
+                                </div>
+                                <div class="adm-list-right">
+                                    <strong class="adm-list-amount">@Peso(ex.Amount)</strong>
+                                    <span class="adm-list-meta">@LocalDateTime(ex.CreatedAt)</span>
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    private CompanyDashboard? dashboard;
+    private DashboardDateRange selectedRange = DashboardDateRange.Today;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    private string RangeLabel => selectedRange switch
+    {
+        DashboardDateRange.ThisWeek => "This week",
+        DashboardDateRange.ThisMonth => "This month",
+        _ => "Today"
+    };
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task SelectRangeAsync(DashboardDateRange range)
+    {
+        if (selectedRange == range)
+        {
+            return;
+        }
+
+        selectedRange = range;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            dashboard = await AdminDashboardService.GetCompanyAsync(selectedRange);
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static string WaitingSummary(CompanyTotals totals)
+    {
+        if (totals.WaitingForManagers == 0)
+        {
+            return "None waiting";
+        }
+
+        return totals.OldestWaitingDays switch
+        {
+            null or 0 => $"{totals.WaitingForManagers} waiting, oldest today",
+            1 => $"{totals.WaitingForManagers} waiting, oldest 1 day",
+            var d => $"{totals.WaitingForManagers} waiting, oldest {d} days"
+        };
+    }
+
+    private static string Peso(decimal value) => $"\u20B1{value:N2}";
+
+    private static string LocalDateTime(DateTime value)
+    {
+        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
+        return local.ToString("MMM d, h:mm tt");
+    }
+}

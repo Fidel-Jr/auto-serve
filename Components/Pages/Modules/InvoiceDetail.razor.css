@@ -1,0 +1,558 @@
+.invd-page {
+    max-width: 1320px;
+}
+
+.invd-breadcrumb {
+    margin-bottom: 0.9rem;
+}
+
+.invd-breadcrumb a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: #5b6b7c;
+    font-size: 0.86rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.invd-breadcrumb a:hover {
+    color: #243b53;
+}
+
+.invd-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1.1rem;
+}
+
+.invd-title-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+}
+
+.invd-title {
+    margin: 0;
+    font-size: clamp(1.6rem, 2.2vw, 2.1rem);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--as-navy, #0d2b45);
+}
+
+.invd-status {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.24rem 0.65rem;
+    border-radius: 6px;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.invd-status-1 {
+    background-color: #fdf3d8;
+    color: #92680a;
+}
+
+.invd-status-2 {
+    background-color: #e7edfd;
+    color: #2c4da8;
+}
+
+.invd-status-3 {
+    background-color: #e3f5e9;
+    color: #1f7a44;
+}
+
+.invd-status-4 {
+    background-color: #eceff3;
+    color: #5b6b7c;
+}
+
+.invd-due-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.24rem 0.7rem;
+    border: 1px solid #e0d6c8;
+    border-radius: 6px;
+    background-color: #f8f3ec;
+    color: #6b5335;
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.invd-subtitle {
+    margin: 0.45rem 0 0;
+    font-size: 0.9rem;
+    color: #7a8794;
+}
+
+.invd-alert {
+    margin-bottom: 1rem;
+    padding: 0.85rem 1.1rem;
+    border: 1px solid #f3c4c4;
+    border-radius: 9px;
+    background-color: #fdf1f1;
+    color: #a12b2b;
+    font-size: 0.9rem;
+}
+
+.invd-banner {
+    margin-bottom: 1.15rem;
+    padding: 0.95rem 1.2rem;
+    border: 1px solid #f2d8ad;
+    border-radius: 10px;
+    background-color: #fdf7e8;
+    color: #6d5518;
+    font-size: 0.9rem;
+    font-weight: 500;
+}
+
+.invd-banner-paid {
+    border-color: #c9e6d3;
+    background-color: #f1faf4;
+    color: #24603c;
+}
+
+.invd-banner-voided {
+    border-color: #dbe2ea;
+    background-color: #f6f8fb;
+    color: #5b6b7c;
+}
+
+.invd-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr);
+    gap: 1.15rem;
+    align-items: start;
+}
+
+.invd-main,
+.invd-side {
+    display: flex;
+    flex-direction: column;
+    gap: 1.15rem;
+    min-width: 0;
+}
+
+.invd-card {
+    padding: 1.25rem 1.4rem;
+    border: 1px solid var(--as-border, #e3e8ef);
+    border-radius: 12px;
+    background-color: #fff;
+    box-shadow: 0 1px 2px rgba(16, 42, 67, 0.04);
+}
+
+.invd-card-title {
+    margin: 0 0 0.9rem;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--as-navy, #0d2b45);
+}
+
+.invd-table-scroll {
+    overflow-x: auto;
+}
+
+.invd-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.89rem;
+}
+
+.invd-table th {
+    padding: 0.55rem 0.6rem;
+    border-radius: 6px;
+    background-color: #f2f5f9;
+    color: #6b7a89;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-align: left;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.invd-table th:first-child {
+    border-top-left-radius: 6px;
+    border-bottom-left-radius: 6px;
+}
+
+.invd-table th:last-child {
+    border-top-right-radius: 6px;
+    border-bottom-right-radius: 6px;
+}
+
+.invd-table td {
+    padding: 0.8rem 0.6rem;
+    border-bottom: 1px solid #edf1f5;
+}
+
+.invd-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.invd-num {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.invd-item-name {
+    font-weight: 600;
+    color: #1e3448;
+}
+
+.invd-footnote {
+    margin: 0.9rem 0 0;
+    padding-top: 0.85rem;
+    border-top: 1px solid #edf1f5;
+    color: #7a8794;
+    font-size: 0.8rem;
+}
+
+.invd-empty {
+    margin: 0;
+    color: #7a8794;
+    font-size: 0.88rem;
+}
+
+.invd-payment-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+}
+
+.invd-payment-row {
+    padding: 0.7rem 0.85rem;
+    border: 1px solid #edf1f5;
+    border-radius: 8px;
+    background-color: #fbfcfe;
+}
+
+.invd-payment-amount {
+    display: block;
+    font-weight: 700;
+    color: #1e3448;
+}
+
+.invd-payment-meta {
+    display: block;
+    margin-top: 0.15rem;
+    font-size: 0.8rem;
+    color: #7a8794;
+}
+
+.invd-history {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.invd-history-label {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #1e3448;
+}
+
+.invd-history-meta {
+    font-size: 0.82rem;
+    color: #7a8794;
+}
+
+.invd-totals {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+
+.invd-total-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    font-size: 0.9rem;
+    color: #42566b;
+}
+
+.invd-total-row dt,
+.invd-total-row dd {
+    margin: 0;
+}
+
+.invd-total-row dd {
+    font-weight: 600;
+    color: #1e3448;
+    white-space: nowrap;
+}
+
+.invd-total-reason {
+    margin: -0.2rem 0 0.1rem;
+    font-size: 0.78rem;
+    color: #8b6a3c;
+}
+
+.invd-total-strong {
+    margin-top: 0.35rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid #e3e8ef;
+    font-size: 0.95rem;
+}
+
+.invd-total-strong dt,
+.invd-total-strong dd {
+    font-weight: 700;
+    color: var(--as-navy, #0d2b45);
+    font-size: 1.1rem;
+}
+
+.invd-total-balance dt,
+.invd-total-balance dd {
+    font-weight: 700;
+    color: var(--as-orange, #d9550f);
+    font-size: 1.05rem;
+}
+
+.invd-details {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+}
+
+.invd-detail {
+    display: grid;
+    grid-template-columns: 6.5rem minmax(0, 1fr);
+    gap: 0.75rem;
+    font-size: 0.88rem;
+}
+
+.invd-detail dt {
+    color: #7a8794;
+}
+
+.invd-detail dd {
+    margin: 0;
+    color: #1e3448;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.invd-detail-meta {
+    display: block;
+    margin-top: 0.1rem;
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: #7a8794;
+}
+
+.invd-tag-company {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 0.35rem;
+    padding: 0.1rem 0.4rem;
+    border-radius: 5px;
+    background-color: #fce9d8;
+    color: #a95a14;
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+}
+
+.invd-link {
+    color: #0d2b45;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.invd-link:hover {
+    color: var(--as-orange, #d9550f);
+    text-decoration: underline;
+}
+
+.invd-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.6rem;
+    padding: 0 1.1rem;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.invd-btn-primary {
+    background-color: var(--as-orange, #d9550f);
+    color: #fff;
+}
+
+.invd-btn-primary:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.invd-btn-secondary {
+    border-color: #cfd8e3;
+    background-color: #fff;
+    color: #12314f;
+}
+
+.invd-receipt-link {
+    font-size: 0.8rem;
+    white-space: nowrap;
+}
+
+.invd-payment-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.invd-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background-color: rgba(13, 43, 69, 0.45);
+    z-index: 1040;
+}
+
+.invd-modal {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(30rem, calc(100vw - 2rem));
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+    border-radius: 14px;
+    background-color: #fff;
+    box-shadow: 0 24px 60px rgba(13, 43, 69, 0.28);
+    z-index: 1041;
+}
+
+.invd-modal-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1.15rem 1.35rem 0.85rem;
+    border-bottom: 1px solid #edf1f5;
+}
+
+.invd-modal-title {
+    margin: 0;
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: var(--as-navy, #0d2b45);
+}
+
+.invd-modal-subtitle {
+    margin: 0.25rem 0 0;
+    font-size: 0.82rem;
+    color: #7a8794;
+}
+
+.invd-modal-close {
+    border: none;
+    background: none;
+    color: #7a8794;
+    font-size: 1.5rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.invd-modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    padding: 1rem 1.35rem;
+}
+
+.invd-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.invd-label {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #42566b;
+}
+
+.invd-input {
+    width: 100%;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid #cfd8e3;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 0.9rem;
+    color: #1e3448;
+    background-color: #fff;
+}
+
+.invd-input:focus {
+    outline: none;
+    border-color: var(--as-orange, #d9550f);
+    box-shadow: 0 0 0 3px rgba(217, 85, 15, 0.12);
+}
+
+.invd-help {
+    margin: 0;
+    font-size: 0.76rem;
+    color: #7a8794;
+}
+
+.invd-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.6rem;
+    padding: 0.9rem 1.35rem 1.15rem;
+    border-top: 1px solid #edf1f5;
+}
+
+.invd-state {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    color: #5b6b7c;
+    font-size: 0.92rem;
+}
+
+.invd-state-title {
+    margin: 0 0 0.4rem;
+    font-size: 1.2rem;
+    color: var(--as-navy, #0d2b45);
+}
+
+.invd-spinner {
+    width: 1rem;
+    height: 1rem;
+    border: 2px solid #d7dfe8;
+    border-top-color: var(--as-orange, #d9550f);
+    border-radius: 50%;
+    animation: invd-spin 0.8s linear infinite;
+}
+
+@keyframes invd-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (max-width: 1024px) {
+    .invd-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

@@ -26,6 +26,7 @@ public class ApprovalRequest
     public User? DecidedByUser { get; set; }
     public DateTime? DecidedAt { get; set; }
     public string? DecisionRemarks { get; set; }
+    public bool IsSelfApproved { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public bool IsDeleted { get; set; }

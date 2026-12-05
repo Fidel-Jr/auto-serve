@@ -4,6 +4,7 @@
 @using AutoServe.Entities.Customer
 @using AutoServe.Services.Customers
 @inject ICustomerService CustomerService
+@inject ICurrentUser CurrentUser
 
 <div class="cl-customers">
     <header class="cl-header">
@@ -12,14 +13,17 @@
             <p class="cl-subtitle">Shared across all branches. Search first to avoid duplicates.</p>
         </div>
 
-        <a class="cl-btn cl-btn-primary cl-add" href="/customers/new">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
-                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                 stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 5v14M5 12h14" />
-            </svg>
-            Add customer
-        </a>
+        @if (canCreateCustomer)
+        {
+            <a class="cl-btn cl-btn-primary cl-add" href="/customers/new">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                     fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                     stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" />
+                </svg>
+                Add customer
+            </a>
+        }
     </header>
 
     <div class="cl-stats">
@@ -87,6 +91,21 @@
                     <option value="@CustomerStatus.Inactive">Inactive</option>
                 </select>
             </div>
+
+            @if (canSelectBranch)
+            {
+                <div class="cl-filter">
+                    <label class="cl-label" for="customerBranchFilter">Branch</label>
+                    <select id="customerBranchFilter" class="cl-input cl-select"
+                            @bind="branchFilter" @bind:after="ResetAndLoadAsync">
+                        <option value="">All branches</option>
+                        @foreach (var branch in branches)
+                        {
+                            <option value="@branch.Id">@branch.Name (@branch.BranchCode)</option>
+                        }
+                    </select>
+                </div>
+            }
         </div>
 
         @if (!string.IsNullOrWhiteSpace(errorMessage))
@@ -159,7 +178,10 @@
                                 </td>
                                 <td class="cl-row-actions">
                                     <a class="cl-btn cl-btn-secondary cl-btn-sm" href="@($"/customers/{customer.Id}")">View</a>
-                                    <a class="cl-btn cl-btn-secondary cl-btn-sm" href="@($"/customers/{customer.Id}/edit")">Edit</a>
+                                    @if (canEditCustomer)
+                                    {
+                                        <a class="cl-btn cl-btn-secondary cl-btn-sm" href="@($"/customers/{customer.Id}/edit")">Edit</a>
+                                    }
                                 </td>
                             </tr>
                         }
@@ -198,6 +220,11 @@
     private string customerTypeFilter = string.Empty;
     private string paymentTermFilter = string.Empty;
     private string statusFilter = string.Empty;
+    private string branchFilter = string.Empty;
+    private bool canSelectBranch;
+    private bool canCreateCustomer;
+    private bool canEditCustomer;
+    private IReadOnlyList<CustomerBranchOption> branches = Array.Empty<CustomerBranchOption>();
     private int page = 1;
     private bool isLoading = true;
     private string? errorMessage;
@@ -217,11 +244,19 @@
 
     protected override async Task OnInitializedAsync()
     {
+        canSelectBranch = CurrentUser.HasPermission(Permissions.BranchesViewAll);
+        canCreateCustomer = CurrentUser.HasPermission(Permissions.CustomersCreate);
+        canEditCustomer = CurrentUser.HasPermission(Permissions.CustomersEdit);
+
         // Stay in the loading state until the first page of results is in, so the
         // empty-state message never shows while the initial fetch is still running.
         try
         {
             stats = await CustomerService.GetStatsAsync();
+            if (canSelectBranch)
+            {
+                branches = await CustomerService.GetBranchesAsync();
+            }
         }
         catch (Exception exception)
         {
@@ -265,7 +300,8 @@
                 ParseEnum<PaymentTerms>(paymentTermFilter),
                 ParseEnum<CustomerStatus>(statusFilter),
                 page,
-                PageSize);
+                PageSize,
+                int.TryParse(branchFilter, out var branchId) ? branchId : null);
 
             var loaded = await CustomerService.GetPageAsync(filter);
 

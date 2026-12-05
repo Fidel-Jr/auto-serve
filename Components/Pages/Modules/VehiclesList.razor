@@ -5,6 +5,7 @@
 @using AutoServe.Entities.Vehicle
 @using AutoServe.Services.Vehicles
 @inject IVehicleService VehicleService
+@inject ICurrentUser CurrentUser
 
 <div class="vl-vehicles">
     <header class="vl-header">
@@ -13,14 +14,17 @@
             <p class="vl-subtitle">Every vehicle is linked to a customer and is shared by all branches.</p>
         </div>
 
-        <a class="vl-btn vl-btn-primary vl-add" href="/vehicles/new">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
-                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                 stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 5v14M5 12h14" />
-            </svg>
-            Add vehicle
-        </a>
+        @if (canCreateVehicle)
+        {
+            <a class="vl-btn vl-btn-primary vl-add" href="/vehicles/new">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                     fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                     stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" />
+                </svg>
+                Add vehicle
+            </a>
+        }
     </header>
 
     <div class="vl-stats">
@@ -88,6 +92,21 @@
                     }
                 </select>
             </div>
+
+            @if (canSelectBranch)
+            {
+                <div class="vl-filter">
+                    <label class="vl-label" for="vehicleBranchFilter">Branch</label>
+                    <select id="vehicleBranchFilter" class="vl-input vl-select"
+                            @bind="branchFilter" @bind:after="ResetAndLoadAsync">
+                        <option value="">All branches</option>
+                        @foreach (var branch in branches)
+                        {
+                            <option value="@branch.Id">@branch.Name (@branch.BranchCode)</option>
+                        }
+                    </select>
+                </div>
+            }
         </div>
 
         @if (!string.IsNullOrWhiteSpace(errorMessage))
@@ -175,11 +194,17 @@
                                 <td class="vl-row-actions">
                                     <a class="vl-btn vl-btn-secondary vl-btn-sm"
                                        href="@($"/vehicles/{vehicle.Id}")">View</a>
-                                    <a class="vl-btn vl-btn-secondary vl-btn-sm"
-                                       href="@($"/vehicles/{vehicle.Id}/edit")">Edit</a>
-                                    <a class="vl-btn vl-btn-navy vl-btn-sm" href="/repair-orders">
-                                        New repair order
-                                    </a>
+                                    @if (canEditVehicle)
+                                    {
+                                        <a class="vl-btn vl-btn-secondary vl-btn-sm"
+                                           href="@($"/vehicles/{vehicle.Id}/edit")">Edit</a>
+                                    }
+                                    @if (canCreateRepairOrder)
+                                    {
+                                        <a class="vl-btn vl-btn-navy vl-btn-sm" href="/repair-orders">
+                                            New repair order
+                                        </a>
+                                    }
                                 </td>
                             </tr>
                         }
@@ -218,6 +243,12 @@
     private string vehicleTypeFilter = string.Empty;
     private string ownerTypeFilter = string.Empty;
     private string statusFilter = string.Empty;
+    private string branchFilter = string.Empty;
+    private bool canSelectBranch;
+    private bool canCreateVehicle;
+    private bool canEditVehicle;
+    private bool canCreateRepairOrder;
+    private IReadOnlyList<VehicleBranchOption> branches = Array.Empty<VehicleBranchOption>();
     private int page = 1;
     private bool isLoading = true;
     private string? errorMessage;
@@ -237,9 +268,18 @@
 
     protected override async Task OnInitializedAsync()
     {
+        canSelectBranch = CurrentUser.HasPermission(Permissions.BranchesViewAll);
+        canCreateVehicle = CurrentUser.HasPermission(Permissions.VehiclesCreate);
+        canEditVehicle = CurrentUser.HasPermission(Permissions.VehiclesEdit);
+        canCreateRepairOrder = CurrentUser.HasPermission(Permissions.RepairOrdersCreate);
+
         try
         {
             stats = await VehicleService.GetStatsAsync();
+            if (canSelectBranch)
+            {
+                branches = await VehicleService.GetBranchesAsync();
+            }
         }
         catch (Exception exception)
         {
@@ -283,7 +323,8 @@
                 ParseEnum<CustomerType>(ownerTypeFilter),
                 ParseEnum<VehicleStatus>(statusFilter),
                 page,
-                PageSize);
+                PageSize,
+                int.TryParse(branchFilter, out var branchId) ? branchId : null);
 
             var loaded = await VehicleService.GetPageAsync(filter);
 

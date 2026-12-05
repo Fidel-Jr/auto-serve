@@ -25,7 +25,7 @@ internal sealed class SqliteTestDatabase : IAsyncDisposable
 
         using (var command = connection.CreateCommand())
         {
-            command.CommandText = "PRAGMA foreign_keys = OFF;";
+            command.CommandText = "PRAGMA foreign_keys = ON;";
             command.ExecuteNonQuery();
         }
 

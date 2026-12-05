@@ -16,11 +16,11 @@ public sealed class DatabaseInitializer
 
     private static readonly (string Name, string Description)[] DefaultRoles =
     {
-        ("Administrator", "Setup, approval, and review access: manages users, roles, branches, shared setup data, and approvals, and reviews operations across branches. Does not perform daily transactions such as check-in, repair order work, stock movements, or billing."),
-        ("Branch Manager", "Runs a branch: oversees customers, vehicles, repair orders, estimates, inventory, billing, and operational branch staff. Cannot manage roles, branches, global settings, or other branches."),
-        ("Service Advisor", "Front desk and customer contact: checks in customers and vehicles, creates repair orders, assigns technicians, prices and sends estimates, and records approvals. Cannot issue parts, take payments, change stock, or alter technical estimate items."),
-        ("Inventory Staff", "Manages the parts catalog and stock levels, issues parts to repair orders, records stock-in, returns, damages, and adjustments, and handles suppliers and purchase requests. Cannot approve estimates, take payments, or edit customer records."),
-        ("Cashier", "Generates invoices from completed repair orders, records payments, runs POS transactions, prints receipts, and tracks unpaid and company invoices. Cannot edit repair orders or diagnoses, change stock, or void, refund, or discount without Owner approval.")
+        ("Administrator", "System oversight: manages branches, staff roles and permissions, catalogs, suppliers, and document numbering."),
+        ("Branch Manager", "Runs one branch, manages branch staff, and approves branch purchase, stock, discount, void, and refund requests."),
+        ("Service Advisor", "Handles check-in, repair orders, technician assignment, estimate pricing, customer approvals, and front-desk service."),
+        ("Inventory Staff", "Manages parts, suppliers, stock movements, parts issues, and purchase requests."),
+        ("Cashier", "Generates invoices, records payments, runs POS sales, prints receipts, and tracks unpaid accounts.")
     };
 
     private static readonly (string Username, string Password, string FullName, string RoleName)[] DefaultUsers =
@@ -302,6 +302,7 @@ public sealed class DatabaseInitializer
             .ToListAsync(cancellationToken);
 
         var linksByKey = existingLinks.ToDictionary(link => (link.RoleId, link.PermissionId));
+        var permissionsById = permissionsByCode.Values.ToDictionary(permission => permission.Id);
         var added = 0;
 
         foreach (var (roleName, codes) in DefaultRolePermissions.ByRole)
@@ -346,6 +347,29 @@ public sealed class DatabaseInitializer
                 });
 
                 added++;
+            }
+        }
+
+        // Remove permissions the Administrator no longer holds, so existing
+        // databases also stop letting Owner/Admin approve or transact.
+        if (rolesByName.TryGetValue(RoleNames.Administrator, out var administratorRole))
+        {
+            var removedCodes = DefaultRolePermissions.RemovedFromAdministrator
+                .ToHashSet(StringComparer.Ordinal);
+
+            foreach (var link in existingLinks)
+            {
+                if (link.IsDeleted || link.RoleId != administratorRole.Id)
+                {
+                    continue;
+                }
+
+                if (permissionsById.TryGetValue(link.PermissionId, out var permission) &&
+                    removedCodes.Contains(permission.Code))
+                {
+                    link.IsDeleted = true;
+                    link.UpdatedAt = DateTime.UtcNow;
+                }
             }
         }
 

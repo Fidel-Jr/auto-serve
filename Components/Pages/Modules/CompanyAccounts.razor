@@ -1,0 +1,290 @@
+@page "/company-accounts"
+@attribute [Authorize(Policy = Permissions.CompanyAccountsView)]
+@using AutoServe.Entities.Customer
+@using AutoServe.Services.Customers
+@inject ICustomerService CustomerService
+@inject ICurrentUser CurrentUser
+@inject NavigationManager Navigation
+
+<div class="ca-page">
+    <header class="ca-header">
+        <div>
+            <h1 class="ca-title">Company Accounts</h1>
+            <p class="ca-subtitle">Customers with active on-account billing. Balance is calculated from unpaid invoices.</p>
+        </div>
+
+        <div class="ca-header-actions">
+            <button type="button" class="ca-btn ca-btn-secondary" @onclick="() => showOverdueOnly = !showOverdueOnly">
+                @(showOverdueOnly ? "Show All" : "Overdue Only")
+            </button>
+        </div>
+    </header>
+
+    <div class="ca-stats">
+        <section class="ca-stat">
+            <span class="ca-stat-label">Total Accounts</span>
+            <strong class="ca-stat-value">@(result?.TotalCount ?? 0)</strong>
+        </section>
+        <section class="ca-stat">
+            <span class="ca-stat-label">Total Balance</span>
+            <strong class="ca-stat-value ca-positive">@Peso(items?.Sum(i => i.Balance) ?? 0m)</strong>
+        </section>
+        <section class="ca-stat">
+            <span class="ca-stat-label">Overdue Amount</span>
+            <strong class="ca-stat-value ca-negative">@Peso(items?.Sum(i => i.OverdueAmount) ?? 0m)</strong>
+        </section>
+        <section class="ca-stat">
+            <span class="ca-stat-label">Overdue Accounts</span>
+            <strong class="ca-stat-value ca-negative">@(items?.Count(i => i.OverdueAmount > 0) ?? 0)</strong>
+        </section>
+    </div>
+
+    <section class="ca-card">
+        <div class="ca-filters">
+            <div class="ca-filter ca-filter-search">
+                <label class="ca-label" for="accountSearch">Search</label>
+                <div class="ca-search">
+                    <svg class="ca-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5" />
+                        <path d="M15.8 15.8 21 21" />
+                    </svg>
+                    <input id="accountSearch" class="ca-input ca-search-input" type="search"
+                           placeholder="Name, customer number, contact number"
+                           @bind="search" @bind:event="oninput" @bind:after="ResetAndLoadAsync" />
+                </div>
+            </div>
+
+            @if (canViewAllBranches)
+            {
+                <div class="ca-filter">
+                    <label class="ca-label" for="branchFilter">Branch</label>
+                    <select id="branchFilter" class="ca-input ca-select"
+                            @bind="branchFilter" @bind:after="ResetAndLoadAsync">
+                        <option value="">All Branches</option>
+                        @foreach (var branch in branches)
+                        {
+                            <option value="@branch.Id">@branch.Name (@branch.BranchCode)</option>
+                        }
+                    </select>
+                </div>
+            }
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="ca-error" role="alert">@errorMessage</div>
+        }
+
+        <div class="ca-table-scroll">
+            <table class="ca-table">
+                <thead>
+                    <tr>
+                        <th>Customer No</th>
+                        <th>Name</th>
+                        <th>Branch</th>
+                        <th class="ca-num">Balance</th>
+                        <th class="ca-num">Overdue</th>
+                        <th class="ca-num">Overdue Count</th>
+                        <th class="ca-num">Credit Limit</th>
+                        <th class="ca-num">Terms (Days)</th>
+                        <th class="ca-actions-col"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (isLoading)
+                    {
+                        <tr>
+                            <td colspan="9" class="ca-empty" role="status">
+                                <span class="ca-loading">
+                                    <span class="ca-spinner" aria-hidden="true"></span>
+                                    <span>Loading company accounts...</span>
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                    else if (items is null || items.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="9" class="ca-empty">
+                                @(string.IsNullOrWhiteSpace(search)
+                                    ? "No company accounts found. Enable 'Allow Account' on a company customer to add them here."
+                                    : "No company accounts match your filters.")
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var account in items)
+                        {
+                            var isOverdue = account.OverdueAmount > 0;
+                            var isNearLimit = account.CreditLimit > 0 && account.Balance > account.CreditLimit * 0.8m;
+
+                            <tr class="@(isOverdue ? "ca-overdue" : "") @(isNearLimit ? "ca-near-limit" : "")">
+                                <td class="ca-customer-no">@account.CustomerNo</td>
+                                <td>
+                                    <span class="ca-customer-name">@account.Name</span>
+                                </td>
+                                <td>@account.BranchName (@account.BranchCode)</td>
+                                <td class="ca-num ca-balance">@Peso(account.Balance)</td>
+                                <td class="ca-num @(isOverdue ? "ca-negative" : "")">@Peso(account.OverdueAmount)</td>
+                                <td class="ca-num @(isOverdue ? "ca-negative" : "")">@account.OverdueCount</td>
+                                <td class="ca-num">@(account.CreditLimit > 0 ? Peso(account.CreditLimit) : "—")</td>
+                                <td class="ca-num">@account.PaymentTermsDays</td>
+                                <td class="ca-row-actions">
+                                    <a class="ca-btn ca-btn-secondary ca-btn-sm"
+                                       href="@($"/company-accounts/{account.Id}/statement")">
+                                        Statement
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="ca-footer">
+            <span class="ca-showing">
+                Showing @StartItem to @EndItem of @(result?.TotalCount ?? 0) accounts
+            </span>
+
+            <div class="ca-pager">
+                <button type="button" class="ca-btn ca-btn-secondary ca-btn-sm"
+                        disabled="@(result is null || page <= 1 || isLoading)"
+                        @onclick="() => ChangePageAsync(-1)">
+                    Previous
+                </button>
+                <button type="button" class="ca-btn ca-btn-secondary ca-btn-sm"
+                        disabled="@(result is null || page >= TotalPages || isLoading)"
+                        @onclick="() => ChangePageAsync(1)">
+                    Next
+                </button>
+            </div>
+        </div>
+    </section>
+</div>
+
+@code {
+    private const int PageSize = 15;
+
+    private CompanyAccountPage? result;
+    private IReadOnlyList<CompanyAccountRow> items => result?.Items ?? Array.Empty<CompanyAccountRow>();
+    private string search = string.Empty;
+    private string branchFilter = string.Empty;
+    private bool showOverdueOnly;
+    private bool canViewAllBranches;
+    private int page = 1;
+    private bool isLoading = true;
+    private string? errorMessage;
+    private int loadVersion;
+
+    private IReadOnlyList<CustomerBranchOption> branches = Array.Empty<CustomerBranchOption>();
+
+    private int StartItem => result is null || result.TotalCount == 0
+        ? 0
+        : ((page - 1) * PageSize) + 1;
+
+    private int EndItem => result is null
+        ? 0
+        : Math.Min(page * PageSize, result.TotalCount);
+
+    private int TotalPages => result is null || result.TotalCount == 0
+        ? 1
+        : (int)Math.Ceiling(result.TotalCount / (double)PageSize);
+
+    protected override async Task OnInitializedAsync()
+    {
+        canViewAllBranches = CurrentUser.HasPermission(Permissions.BranchesViewAll);
+
+        await LoadBranchesAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadBranchesAsync()
+    {
+        if (!canViewAllBranches)
+        {
+            return;
+        }
+
+        try
+        {
+            branches = await CustomerService.GetBranchesAsync();
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+        }
+    }
+
+    private async Task ResetAndLoadAsync()
+    {
+        page = 1;
+        await LoadAsync();
+    }
+
+    private async Task ChangePageAsync(int delta)
+    {
+        var target = page + delta;
+
+        if (target < 1 || target > TotalPages)
+        {
+            return;
+        }
+
+        page = target;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var version = ++loadVersion;
+
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            int? selectedBranchId = int.TryParse(branchFilter, out var parsedBranchId)
+                ? parsedBranchId
+                : null;
+
+            var filter = new CompanyAccountFilter(
+                selectedBranchId,
+                search,
+                showOverdueOnly,
+                page,
+                PageSize);
+
+            var loaded = await CustomerService.GetCompanyAccountsAsync(filter);
+
+            if (version != loadVersion)
+            {
+                return;
+            }
+
+            result = loaded;
+        }
+        catch (Exception exception)
+        {
+            if (version != loadVersion)
+            {
+                return;
+            }
+
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = "Company accounts could not be loaded. Please try again.";
+        }
+        finally
+        {
+            if (version == loadVersion)
+            {
+                isLoading = false;
+            }
+        }
+    }
+
+    private static string Peso(decimal value) => $"\u20B1{value:N2}";
+}

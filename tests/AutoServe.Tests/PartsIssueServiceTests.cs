@@ -334,6 +334,45 @@ public sealed class PartsIssueServiceTests
         Assert.DoesNotContain(queue.Items, row => row.RepairOrderPartId == line.Id);
     }
 
+    [Fact]
+    public async Task GetIssuedHistory_ReturnsIssuedPartsForCurrentBranchOnly_AndSupportsSearch()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        await using var db = database.CreateContext();
+
+        var (seed, part, line, technician, service) = await CreateIssueableLineAsync(
+            database, db, quantity: 3, stockOnHand: 10);
+
+        await service.IssueAsync(new IssuePartRequest(line.Id, 2, technician.Id, 10));
+
+        // Seed another branch's issued movement — must not appear in current branch history.
+        var otherSeed = await Seed.CreateCoreAsync(
+            db,
+            repairOrderStatus: RepairOrderStatus.Approved,
+            branchCode: "SOUTH");
+        var otherEstimate = await Seed.AddEstimateAsync(db, otherSeed, EstimateStatus.Approved);
+        var otherPart = await AddPartAsync(db, quantityOnHand: 10, reorderLevel: 2, branchId: otherSeed.Branch.Id);
+        var otherLine = await Seed.AddPartLineAsync(
+            db, otherSeed, otherEstimate.Estimate, quantity: 1, isSpecialOrder: false,
+            partId: otherPart.Id, status: (int)RepairOrderLineStatus.Approved);
+        var otherTech = await AddTechnicianAsync(db, otherSeed.Branch.Id);
+        var otherService = CreateService(database, otherSeed);
+        await otherService.IssueAsync(new IssuePartRequest(otherLine.Id, 1, otherTech.Id, 10));
+
+        var history = await service.GetIssuedHistoryAsync(new PartsIssuedHistoryFilter());
+        Assert.Equal(1, history.TotalCount);
+        var row = Assert.Single(history.Items);
+        Assert.Equal(seed.RepairOrder.RoNumber, row.RoNumber);
+        Assert.Equal(part.PartNo, row.PartNo);
+        Assert.Equal(2, row.QuantityIssued);
+        Assert.Equal(8, row.QuantityAfter);
+        Assert.Contains(technician.FirstName, row.TechnicianName);
+
+        var noMatch = await service.GetIssuedHistoryAsync(new PartsIssuedHistoryFilter("DOES-NOT-EXIST"));
+        Assert.Equal(0, noMatch.TotalCount);
+        Assert.Empty(noMatch.Items);
+    }
+
     private static PartsIssueService CreateService(
         SqliteTestDatabase database,
         SeedData seed,

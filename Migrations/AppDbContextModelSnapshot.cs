@@ -53,6 +53,9 @@ namespace AutoServe.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsSelfApproved")
+                        .HasColumnType("bit");
+
                     b.Property<int?>("MovementType")
                         .HasColumnType("int");
 
@@ -119,8 +122,8 @@ namespace AutoServe.Migrations
 
                     b.Property<string>("Description")
                         .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
 
                     b.Property<string>("NewValues")
                         .HasColumnType("nvarchar(max)");
@@ -353,8 +356,16 @@ namespace AutoServe.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
-                    b.Property<int>("CustomerId")
+                    b.Property<int?>("CustomerId")
                         .HasColumnType("int");
+
+                    b.Property<decimal>("DiscountAmount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<string>("DiscountReason")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
 
                     b.Property<DateOnly?>("DueDate")
                         .HasColumnType("date");
@@ -388,7 +399,10 @@ namespace AutoServe.Migrations
                     b.Property<int>("PaymentStatus")
                         .HasColumnType("int");
 
-                    b.Property<int>("RepairOrderId")
+                    b.Property<int?>("PosTransactionId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RepairOrderId")
                         .HasColumnType("int");
 
                     b.Property<decimal>("TotalAmount")
@@ -417,8 +431,9 @@ namespace AutoServe.Migrations
 
                     b.HasIndex("IssuedBy");
 
-                    b.HasIndex("RepairOrderId")
-                        .IsUnique();
+                    b.HasIndex("PosTransactionId");
+
+                    b.HasIndex("RepairOrderId");
 
                     b.ToTable("Invoices", (string)null);
                 });
@@ -491,6 +506,14 @@ namespace AutoServe.Migrations
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
                     b.Property<decimal>("Amount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<decimal?>("AmountTendered")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<decimal?>("ChangeGiven")
                         .HasPrecision(10, 2)
                         .HasColumnType("decimal(10,2)");
 
@@ -656,6 +679,9 @@ namespace AutoServe.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
 
+                    b.Property<bool>("AllowAccount")
+                        .HasColumnType("bit");
+
                     b.Property<string>("ContactNumber")
                         .IsRequired()
                         .HasMaxLength(15)
@@ -663,6 +689,10 @@ namespace AutoServe.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<decimal?>("CreditLimit")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
 
                     b.Property<string>("CustomerNo")
                         .IsRequired()
@@ -691,6 +721,9 @@ namespace AutoServe.Migrations
                         .HasColumnType("nvarchar(255)");
 
                     b.Property<int>("PaymentTerm")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PaymentTermsDays")
                         .HasColumnType("int");
 
                     b.Property<int>("Status")
@@ -790,8 +823,8 @@ namespace AutoServe.Migrations
 
                     b.Property<string>("Prefix")
                         .IsRequired()
-                        .HasMaxLength(10)
-                        .HasColumnType("nvarchar(10)");
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2");
@@ -1225,6 +1258,10 @@ namespace AutoServe.Migrations
 
                     b.Property<int?>("CustomerId")
                         .HasColumnType("int");
+
+                    b.Property<decimal>("DiscountAmount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
@@ -2148,8 +2185,7 @@ namespace AutoServe.Migrations
                     b.HasOne("AutoServe.Entities.Customer.Customer", "Customer")
                         .WithMany()
                         .HasForeignKey("CustomerId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("AutoServe.Entities.Auth.User", "IssuedByUser")
                         .WithMany()
@@ -2157,17 +2193,23 @@ namespace AutoServe.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("AutoServe.Entities.PointOfSale.PosTransaction", "PosTransaction")
+                        .WithMany()
+                        .HasForeignKey("PosTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("AutoServe.Entities.RepairOrder.RepairOrder", "RepairOrder")
                         .WithMany()
                         .HasForeignKey("RepairOrderId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Branch");
 
                     b.Navigation("Customer");
 
                     b.Navigation("IssuedByUser");
+
+                    b.Navigation("PosTransaction");
 
                     b.Navigation("RepairOrder");
                 });

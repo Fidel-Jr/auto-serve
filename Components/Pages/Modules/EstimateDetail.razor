@@ -83,7 +83,11 @@
             <section class="est-card est-empty">
                 <h2>No estimate yet</h2>
                 <p>The technician's job card must be encoded before the estimate can be priced.</p>
-                <a class="btn btn-primary" href="/repair-orders/@Id/job-card">Open job card</a>
+                <AuthorizeView Policy="@Permissions.RepairOrdersRecordWork">
+                    <Authorized>
+                        <a class="btn btn-primary" href="/repair-orders/@Id/job-card">Open job card</a>
+                    </Authorized>
+                </AuthorizeView>
             </section>
         }
         else

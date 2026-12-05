@@ -1,0 +1,563 @@
+.invo-page {
+    max-width: 1480px;
+}
+
+.invo-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+}
+
+.invo-title {
+    margin: 0 0 0.45rem;
+    font-size: clamp(1.6rem, 2vw, 2rem);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--as-navy, #0d2b45);
+}
+
+.invo-subtitle {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin: 0;
+    font-size: 0.95rem;
+    color: #5b6b7c;
+}
+
+.invo-branch-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: fit-content;
+    padding: 0.28rem 0.65rem;
+    border: 1px solid #d5dbe3;
+    border-radius: 7px;
+    background-color: #fff;
+    font-size: 0.82rem;
+    font-weight: 600;
+}
+
+.invo-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-height: 2.75rem;
+    padding: 0 1.2rem;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 0.92rem;
+    font-weight: 600;
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.invo-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.invo-btn-secondary {
+    border-color: #cfd8e3;
+    background-color: #fff;
+    color: #12314f;
+}
+
+.invo-btn-secondary:hover {
+    border-color: #aebdcd;
+    background-color: #f6f8fb;
+    color: #12314f;
+}
+
+.invo-btn-sm {
+    min-height: 2.35rem;
+    padding: 0 0.95rem;
+    font-size: 0.85rem;
+}
+
+.invo-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+}
+
+.invo-stat {
+    padding: 1.1rem 1.4rem;
+    border: 1px solid var(--as-border, #e3e8ef);
+    border-radius: 12px;
+    background-color: #fff;
+    box-shadow: 0 1px 2px rgba(16, 42, 67, 0.04);
+}
+
+.invo-stat-label {
+    display: block;
+    margin-bottom: 0.35rem;
+    font-size: 0.85rem;
+    color: #5b6b7c;
+}
+
+.invo-stat-value {
+    display: block;
+    font-size: 1.75rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--as-navy, #0d2b45);
+}
+
+.invo-stat-meta {
+    display: block;
+    margin-top: 0.3rem;
+    font-size: 0.8rem;
+    color: #7a8794;
+}
+
+.invo-alert {
+    margin-bottom: 1rem;
+    padding: 0.85rem 1.1rem;
+    border: 1px solid #f3c4c4;
+    border-radius: 9px;
+    background-color: #fdf1f1;
+    color: #a12b2b;
+    font-size: 0.9rem;
+}
+
+.invo-ready {
+    margin-bottom: 1.25rem;
+    padding: 0.4rem 1.4rem 1rem;
+    border: 1px solid #f2c9a8;
+    border-left: 4px solid var(--as-orange, #d9550f);
+    border-radius: 12px;
+    background-color: #fffaf6;
+}
+
+.invo-ready-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.9rem 0;
+    border-bottom: 1px solid #f6e0ce;
+}
+
+.invo-ready-heading {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.invo-ready-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--as-navy, #0d2b45);
+}
+
+.invo-ready-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.4rem;
+    height: 1.4rem;
+    padding: 0 0.35rem;
+    border-radius: 999px;
+    background-color: #f1e4d6;
+    color: #8a5a2b;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.invo-ready-note {
+    font-size: 0.82rem;
+    color: #7a8794;
+    text-align: right;
+}
+
+.invo-ready-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.9rem 0;
+    border-bottom: 1px solid #f6e0ce;
+}
+
+.invo-ready-row:last-child {
+    border-bottom: none;
+    padding-bottom: 0.35rem;
+}
+
+.invo-ready-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+}
+
+.invo-ready-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.invo-ready-ro {
+    font-weight: 700;
+    font-size: 0.95rem;
+}
+
+.invo-ready-dot {
+    color: #b3bfc9;
+}
+
+.invo-ready-customer {
+    font-size: 0.92rem;
+    color: #243b53;
+}
+
+.invo-ready-meta {
+    font-size: 0.82rem;
+    color: #7a8794;
+}
+
+.invo-ready-viewonly {
+    font-size: 0.8rem;
+    color: #8b98a4;
+}
+
+.invo-tag-company {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.12rem 0.45rem;
+    border-radius: 5px;
+    background-color: #fce9d8;
+    color: #a95a14;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+}
+
+.invo-card {
+    padding: 1rem 1.4rem 1.1rem;
+    border: 1px solid var(--as-border, #e3e8ef);
+    border-radius: 12px;
+    background-color: #fff;
+    box-shadow: 0 1px 2px rgba(16, 42, 67, 0.04);
+}
+
+.invo-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding: 0.4rem 0 1rem;
+}
+
+.invo-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.42rem 0.9rem;
+    border: 1px solid #dbe2ea;
+    border-radius: 999px;
+    background-color: #fff;
+    color: #42566b;
+    font-family: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.invo-tab:hover {
+    border-color: #bfcbd8;
+}
+
+.invo-tab.is-active {
+    border-color: var(--as-navy, #0d2b45);
+    background-color: var(--as-navy, #0d2b45);
+    color: #fff;
+}
+
+.invo-tab-count {
+    font-size: 0.78rem;
+    font-weight: 600;
+    opacity: 0.8;
+}
+
+.invo-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    align-items: flex-end;
+    padding-bottom: 1rem;
+}
+
+.invo-filter {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.invo-filter-search {
+    flex: 1 1 320px;
+    max-width: 640px;
+}
+
+.invo-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #42566b;
+}
+
+.invo-input {
+    width: 100%;
+    min-height: 2.6rem;
+    padding: 0 0.8rem;
+    border: 1px solid #cfd8e3;
+    border-radius: 7px;
+    background-color: #fff;
+    color: #1e3448;
+    font-family: inherit;
+    font-size: 0.9rem;
+}
+
+.invo-input:focus {
+    outline: 2px solid rgba(217, 85, 15, 0.25);
+    outline-offset: 1px;
+    border-color: var(--as-orange, #d9550f);
+}
+
+.invo-select {
+    min-width: 13rem;
+}
+
+.invo-search {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.invo-search-icon {
+    position: absolute;
+    left: 0.75rem;
+    color: #8b98a4;
+    pointer-events: none;
+}
+
+.invo-search-input {
+    padding-left: 2.1rem;
+}
+
+.invo-table-scroll {
+    overflow-x: auto;
+}
+
+.invo-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.88rem;
+}
+
+.invo-table th {
+    padding: 0.6rem 0.75rem;
+    border-bottom: 1px solid #e3e8ef;
+    color: #6b7a89;
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-align: left;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.invo-table td {
+    padding: 0.85rem 0.75rem;
+    border-bottom: 1px solid #edf1f5;
+    vertical-align: top;
+}
+
+.invo-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.invo-num-col,
+.invo-num {
+    text-align: right;
+}
+
+.invo-actions-col {
+    width: 4.5rem;
+}
+
+.invo-number {
+    display: table-cell;
+    white-space: nowrap;
+}
+
+.invo-number .invo-link {
+    display: block;
+    font-weight: 700;
+}
+
+.invo-date {
+    display: block;
+    margin-top: 0.15rem;
+    font-size: 0.78rem;
+    color: #7a8794;
+}
+
+.invo-link {
+    color: #0d2b45;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.invo-link:hover {
+    color: var(--as-orange, #d9550f);
+    text-decoration: underline;
+}
+
+.invo-ro {
+    font-weight: 600;
+}
+
+.invo-customer {
+    display: block;
+    font-weight: 600;
+    color: #1e3448;
+}
+
+.invo-customer-meta {
+    display: block;
+    margin-top: 0.12rem;
+    font-size: 0.78rem;
+    color: #7a8794;
+}
+
+.invo-status {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.22rem 0.6rem;
+    border-radius: 6px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.invo-status-1 {
+    background-color: #fdf3d8;
+    color: #92680a;
+}
+
+.invo-status-2 {
+    background-color: #e7edfd;
+    color: #2c4da8;
+}
+
+.invo-status-3 {
+    background-color: #e3f5e9;
+    color: #1f7a44;
+}
+
+.invo-status-4 {
+    background-color: #eceff3;
+    color: #5b6b7c;
+}
+
+.invo-due {
+    white-space: nowrap;
+    font-size: 0.84rem;
+    color: #42566b;
+}
+
+.invo-overdue {
+    color: #b3261e;
+    font-weight: 600;
+}
+
+.invo-muted {
+    color: #8b98a4;
+}
+
+.invo-balance {
+    font-weight: 700;
+    color: var(--as-navy, #0d2b45);
+}
+
+.invo-row-actions {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.invo-empty {
+    padding: 2.2rem 1rem !important;
+    text-align: center;
+    color: #7a8794;
+}
+
+.invo-loading {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+}
+
+.invo-spinner {
+    width: 1rem;
+    height: 1rem;
+    border: 2px solid #d7dfe8;
+    border-top-color: var(--as-orange, #d9550f);
+    border-radius: 50%;
+    animation: invo-spin 0.8s linear infinite;
+}
+
+@keyframes invo-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.invo-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-top: 1rem;
+    border-top: 1px solid #e3e8ef;
+    margin-top: 0.4rem;
+}
+
+.invo-showing {
+    font-size: 0.82rem;
+    color: #7a8794;
+}
+
+.invo-pager {
+    display: flex;
+    gap: 0.5rem;
+}
+
+@media (max-width: 900px) {
+    .invo-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .invo-header {
+        flex-direction: column;
+    }
+
+    .invo-ready-header {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .invo-ready-note {
+        text-align: left;
+    }
+}

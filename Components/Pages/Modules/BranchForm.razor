@@ -1,0 +1,256 @@
+@page "/branches/new"
+@page "/branches/{Id:int}/edit"
+@attribute [Authorize(Policy = Permissions.BranchesView)]
+@using AutoServe.Entities.Branch
+@using AutoServe.Services.Branches
+@inject IBranchService BranchService
+@inject ICurrentUser CurrentUser
+@inject NavigationManager Navigation
+
+<div class="bf-page">
+    <nav class="bf-breadcrumb" aria-label="Breadcrumb">
+        <a href="/branches">Branches</a>
+        <span class="bf-crumb-sep">/</span>
+        @if (IsEdit)
+        {
+            <span class="bf-crumb-current">@(string.IsNullOrWhiteSpace(code) ? $"Branch #{Id}" : code)</span>
+            <span class="bf-crumb-sep">/</span>
+            <span class="bf-crumb-current">Edit</span>
+        }
+        else
+        {
+            <span class="bf-crumb-current">New branch</span>
+        }
+    </nav>
+
+    <h1 class="bf-title">@(IsEdit ? "Edit branch" : "Add branch")</h1>
+    <p class="bf-subtitle">
+        @(IsEdit
+            ? "Update branch details, status, and stock adjustment approval threshold."
+            : "Create a new shop location and set its stock adjustment approval threshold.")
+    </p>
+
+    @if (!hasAccess)
+    {
+        <div class="bf-alert bf-alert-danger" role="alert">
+            You do not have permission to @(IsEdit ? "edit" : "create") branches.
+        </div>
+        <a class="bf-btn bf-btn-secondary" href="/branches">Back to branches</a>
+    }
+    else if (isLoading)
+    {
+        <div class="bf-card bf-loading" role="status">Loading branch...</div>
+    }
+    else
+    {
+        <div class="bf-layout">
+            <div class="bf-main">
+                <section class="bf-card">
+                    <h2 class="bf-card-title">Branch details</h2>
+
+                    <div class="bf-row">
+                        <div class="bf-field">
+                            <label class="bf-label" for="branchCode">
+                                Branch code <span class="bf-required">*</span>
+                            </label>
+                            <input id="branchCode" class="bf-input @(IsEdit ? "bf-input-readonly" : string.Empty)"
+                                   type="text" maxlength="10" placeholder="e.g. CEBU"
+                                   readonly="@IsEdit" @bind="code" />
+                            <p class="bf-help">
+                                @(IsEdit ? "Branch code cannot be changed." : "Short unique code (up to 10 characters), used on document numbers.")
+                            </p>
+                        </div>
+
+                        <div class="bf-field">
+                            <label class="bf-label" for="branchStatus">Status</label>
+                            <select id="branchStatus" class="bf-input bf-select" @bind="status">
+                                <option value="@BranchStatus.Active">Active</option>
+                                <option value="@BranchStatus.Inactive">Inactive</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="bf-field">
+                        <label class="bf-label" for="branchName">
+                            Branch name <span class="bf-required">*</span>
+                        </label>
+                        <input id="branchName" class="bf-input" type="text" maxlength="100"
+                               placeholder="e.g. Cebu South Branch" @bind="name" />
+                    </div>
+
+                    <div class="bf-field">
+                        <label class="bf-label" for="branchContact">Contact number</label>
+                        <input id="branchContact" class="bf-input" type="tel" maxlength="15"
+                               placeholder="e.g. 0917 555 0199" @bind="contactNumber" />
+                    </div>
+
+                    <div class="bf-field">
+                        <label class="bf-label" for="branchAddress">
+                            Address <span class="bf-required">*</span>
+                        </label>
+                        <textarea id="branchAddress" class="bf-input bf-textarea" rows="3" maxlength="255"
+                                  placeholder="Street, barangay, city" @bind="address"></textarea>
+                    </div>
+                </section>
+
+                <section class="bf-card">
+                    <h2 class="bf-card-title">Inventory approval threshold</h2>
+
+                    <div class="bf-field">
+                        <label class="bf-label" for="branchThreshold">
+                            Stock adjustment threshold (&#8369;) <span class="bf-required">*</span>
+                        </label>
+                        <input id="branchThreshold" class="bf-input" type="number" min="0" step="0.01"
+                               @bind="stockAdjustmentThreshold" />
+                        <p class="bf-help">
+                            Stock adjustments at this branch whose total value exceeds this amount require Branch Manager approval before posting.
+                        </p>
+                    </div>
+                </section>
+
+                @if (!string.IsNullOrWhiteSpace(errorMessage))
+                {
+                    <div class="bf-alert bf-alert-danger" role="alert">@errorMessage</div>
+                }
+
+                <div class="bf-actions">
+                    <a class="bf-btn bf-btn-secondary" href="/branches">Cancel</a>
+                    <button type="button" class="bf-btn bf-btn-primary" disabled="@isSaving" @onclick="SaveAsync">
+                        @(isSaving ? "Saving..." : IsEdit ? "Save changes" : "Create branch")
+                    </button>
+                </div>
+            </div>
+
+            <aside class="bf-side">
+                <section class="bf-card">
+                    <h2 class="bf-card-title">Summary</h2>
+                    <dl class="bf-summary">
+                        <div class="bf-summary-row">
+                            <dt>Code</dt>
+                            <dd>@(string.IsNullOrWhiteSpace(code) ? "—" : code.Trim().ToUpperInvariant())</dd>
+                        </div>
+                        <div class="bf-summary-row">
+                            <dt>Name</dt>
+                            <dd>@(string.IsNullOrWhiteSpace(name) ? "—" : name.Trim())</dd>
+                        </div>
+                        <div class="bf-summary-row">
+                            <dt>Threshold</dt>
+                            <dd>&#8369;@stockAdjustmentThreshold.ToString("N2")</dd>
+                        </div>
+                        <div class="bf-summary-row">
+                            <dt>Status</dt>
+                            <dd>@status</dd>
+                        </div>
+                    </dl>
+                </section>
+            </aside>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private bool IsEdit => Id is > 0;
+    private bool hasAccess;
+    private bool isLoading;
+    private bool isSaving;
+    private string? errorMessage;
+
+    private string code = string.Empty;
+    private string name = string.Empty;
+    private string contactNumber = string.Empty;
+    private string address = string.Empty;
+    private decimal stockAdjustmentThreshold = 5000m;
+    private BranchStatus status = BranchStatus.Active;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        hasAccess = IsEdit
+            ? CurrentUser.HasPermission(Permissions.BranchesEdit)
+            : CurrentUser.HasPermission(Permissions.BranchesCreate);
+
+        if (!hasAccess)
+        {
+            return;
+        }
+
+        if (!IsEdit)
+        {
+            return;
+        }
+
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var branch = await BranchService.GetByIdAsync(Id!.Value);
+            if (branch is null)
+            {
+                errorMessage = "Branch not found.";
+                return;
+            }
+
+            code = branch.BranchCode;
+            name = branch.Name;
+            contactNumber = branch.ContactNumber;
+            address = branch.Address;
+            stockAdjustmentThreshold = branch.StockAdjustmentThreshold;
+            status = branch.Status;
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (isSaving)
+        {
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = null;
+
+        try
+        {
+            if (IsEdit)
+            {
+                await BranchService.UpdateAsync(new UpdateBranchRequest(
+                    Id!.Value,
+                    name,
+                    address,
+                    contactNumber,
+                    stockAdjustmentThreshold,
+                    status));
+            }
+            else
+            {
+                await BranchService.CreateAsync(new CreateBranchRequest(
+                    code,
+                    name,
+                    address,
+                    contactNumber,
+                    stockAdjustmentThreshold,
+                    status));
+            }
+
+            Navigation.NavigateTo("/branches");
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+}

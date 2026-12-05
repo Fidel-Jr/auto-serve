@@ -93,6 +93,34 @@ public sealed record IssuePartRequest(
     int TechnicianId,
     int ExpectedStockOnHand);
 
+public sealed record PartsIssuedHistoryFilter(
+    string? Search = null,
+    DateTime? FromDate = null,
+    DateTime? ToDate = null,
+    int Page = 1,
+    int PageSize = 20);
+
+public sealed record PartsIssuedHistoryRow(
+    int StockMovementId,
+    DateTime IssuedAt,
+    int RepairOrderId,
+    string RoNumber,
+    string CustomerName,
+    string VehiclePlate,
+    string PartNo,
+    string PartDescription,
+    int QuantityIssued,
+    int QuantityAfter,
+    string TechnicianName,
+    string IssuedByName,
+    string? Reason);
+
+public sealed record PartsIssuedHistoryPage(
+    IReadOnlyList<PartsIssuedHistoryRow> Items,
+    int TotalCount,
+    int Page,
+    int PageSize);
+
 /// <summary>
 /// Raised when the branch stock no longer matches what the page showed.
 /// </summary>
@@ -116,6 +144,10 @@ public interface IPartsIssueService
 
     Task IssueAsync(
         IssuePartRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<PartsIssuedHistoryPage> GetIssuedHistoryAsync(
+        PartsIssuedHistoryFilter? filter = null,
         CancellationToken cancellationToken = default);
 }
 
@@ -296,6 +328,107 @@ public sealed class PartsIssueService : IPartsIssueService
         return queue.Items.FirstOrDefault(row => row.RepairOrderPartId == repairOrderPartId);
     }
 
+    public async Task<PartsIssuedHistoryPage> GetIssuedHistoryAsync(
+        PartsIssuedHistoryFilter? filter = null,
+        CancellationToken cancellationToken = default)
+    {
+        _currentUser.EnsurePermission(Permissions.PartsIssue);
+        filter ??= new PartsIssuedHistoryFilter();
+
+        var branchId = RequireBranchId();
+        var page = Math.Max(1, filter.Page);
+        var pageSize = Math.Clamp(filter.PageSize, 1, 100);
+
+        await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+        var query =
+            from movement in dbContext.StockMovements.AsNoTracking()
+            join line in dbContext.RepairOrderParts.AsNoTracking().IgnoreQueryFilters()
+                on movement.ReferenceId equals line.Id
+            where movement.BranchId == branchId &&
+                  movement.MovementType == (int)MovementType.Issue &&
+                  movement.ReferenceType == (int)StockReferenceType.RepairOrderPart
+            select new
+            {
+                movement.Id,
+                movement.CreatedAt,
+                movement.QuantityChange,
+                movement.QuantityAfter,
+                movement.Reason,
+                PartNo = movement.Part != null ? movement.Part.PartNo : "—",
+                PartDescription = !string.IsNullOrWhiteSpace(line.Description)
+                    ? line.Description
+                    : (movement.Part != null ? movement.Part.Name : "—"),
+                line.RepairOrderId,
+                RoNumber = line.RepairOrder != null ? line.RepairOrder.RoNumber : "—",
+                CustomerName = line.RepairOrder != null && line.RepairOrder.Customer != null
+                    ? line.RepairOrder.Customer.Name
+                    : "Unknown customer",
+                VehiclePlate = line.RepairOrder != null && line.RepairOrder.Vehicle != null
+                    ? line.RepairOrder.Vehicle.PlateNumber
+                    : "—",
+                TechnicianFirst = line.IssuedToTechnician != null ? line.IssuedToTechnician.FirstName : string.Empty,
+                TechnicianLast = line.IssuedToTechnician != null ? line.IssuedToTechnician.LastName : string.Empty,
+                IssuedByName = movement.PerformedByUser != null ? movement.PerformedByUser.FullName : "Staff"
+            };
+
+        if (filter.FromDate is DateTime fromDate)
+        {
+            var start = DateTime.SpecifyKind(fromDate.Date, DateTimeKind.Local).ToUniversalTime();
+            query = query.Where(x => x.CreatedAt >= start);
+        }
+
+        if (filter.ToDate is DateTime toDate)
+        {
+            var end = DateTime.SpecifyKind(toDate.Date.AddDays(1), DateTimeKind.Local).ToUniversalTime();
+            query = query.Where(x => x.CreatedAt < end);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.Search))
+        {
+            var pattern = $"%{filter.Search.Trim()}%";
+            query = query.Where(x =>
+                EF.Functions.Like(x.RoNumber, pattern) ||
+                EF.Functions.Like(x.CustomerName, pattern) ||
+                EF.Functions.Like(x.VehiclePlate, pattern) ||
+                EF.Functions.Like(x.PartNo, pattern) ||
+                EF.Functions.Like(x.PartDescription, pattern) ||
+                EF.Functions.Like(x.TechnicianFirst, pattern) ||
+                EF.Functions.Like(x.TechnicianLast, pattern) ||
+                EF.Functions.Like(x.IssuedByName, pattern));
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+
+        var rows = await query
+            .OrderByDescending(x => x.CreatedAt)
+            .ThenByDescending(x => x.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        var items = rows.Select(x =>
+        {
+            var techName = $"{x.TechnicianFirst} {x.TechnicianLast}".Trim();
+            return new PartsIssuedHistoryRow(
+                x.Id,
+                x.CreatedAt,
+                x.RepairOrderId,
+                x.RoNumber,
+                x.CustomerName,
+                x.VehiclePlate,
+                x.PartNo,
+                x.PartDescription,
+                Math.Abs(x.QuantityChange),
+                x.QuantityAfter,
+                string.IsNullOrWhiteSpace(techName) ? "—" : techName,
+                x.IssuedByName,
+                x.Reason);
+        }).ToList();
+
+        return new PartsIssuedHistoryPage(items, totalCount, page, pageSize);
+    }
+
     public async Task IssueAsync(
         IssuePartRequest request,
         CancellationToken cancellationToken = default)
@@ -413,7 +546,7 @@ public sealed class PartsIssueService : IPartsIssueService
         if (posting.RequiresApproval || posting.Movement is null)
         {
             throw new InvalidOperationException(
-                "This issue needs Owner approval before it can be posted.");
+                "This issue needs Branch Manager approval before it can be posted.");
         }
 
         var now = DateTime.UtcNow;

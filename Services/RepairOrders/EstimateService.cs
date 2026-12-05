@@ -21,12 +21,28 @@ public static class ApprovalRequestTypes
     public const int EstimateDiscount = 1;
     public const int StockAdjustment = 2;
     public const int PurchaseOrder = 3;
+    public const int POSDiscount = 4;
+    public const int VoidInvoice = 5;
+    public const int Refund = 6;
 }
 
 public static class ApprovalReferenceTypes
 {
     public const int Estimate = 1;
     public const int PurchaseOrder = 2;
+    public const int PosTransaction = 4;
+    public const int Invoice = 5;
+}
+
+public static class RefundVoidAction
+{
+    public const int Void = 1;
+    public const int Refund = 2;
+}
+
+public static class RefundVoidRecordType
+{
+    public const int Invoice = 1;
 }
 
 public static class ApprovalRequestStatus
@@ -123,7 +139,8 @@ public sealed record EstimateListFilter(
     string? Search,
     EstimateListTab Tab,
     int Page,
-    int PageSize);
+    int PageSize,
+    int? BranchId = null);
 
 public sealed record EstimateQueueStats(
     int Drafts,
@@ -131,12 +148,16 @@ public sealed record EstimateQueueStats(
     int WaitingForCustomer,
     int Answered);
 
+public sealed record EstimateBranchOption(int Id, string Name, string BranchCode);
+
 public sealed record EstimateListContext(
     string BranchName,
     string BranchCode,
     EstimateQueueStats Stats,
     IReadOnlyDictionary<EstimateListTab, int> TabCounts,
-    int TotalCount);
+    int TotalCount,
+    bool CanSelectBranch = false,
+    IReadOnlyList<EstimateBranchOption>? Branches = null);
 
 public sealed record EstimateQueueRow(
     int RepairOrderId,
@@ -158,7 +179,9 @@ public sealed record EstimateQueueRow(
     DateTime UpdatedAt,
     DateTime? FollowUpDate,
     bool HasPendingDiscountApproval,
-    bool IsSuperseded);
+    bool IsSuperseded,
+    string BranchName = "",
+    string BranchCode = "");
 
 public sealed record EstimateQueuePage(
     IReadOnlyList<EstimateQueueRow> Items,
@@ -253,7 +276,9 @@ public sealed record SaveEstimateResult(
 
 public interface IEstimateService
 {
-    Task<EstimateListContext> GetListContextAsync(CancellationToken cancellationToken = default);
+    Task<EstimateListContext> GetListContextAsync(
+        int? branchId = null,
+        CancellationToken cancellationToken = default);
 
     Task<EstimateQueuePage> GetQueuePageAsync(
         EstimateListFilter filter,
@@ -313,25 +338,42 @@ public sealed class EstimateService : IEstimateService
     }
 
     public async Task<EstimateListContext> GetListContextAsync(
+        int? branchId = null,
         CancellationToken cancellationToken = default)
     {
-        var branchId = _currentUser.BranchId
-            ?? throw new InvalidOperationException("The current user has no branch assigned.");
+        var canSelectBranch = _currentUser.HasPermission(Permissions.BranchesViewAll);
+        int? scopedBranchId = canSelectBranch
+            ? (branchId is > 0 ? branchId : null)
+            : (_currentUser.BranchId
+                ?? throw new InvalidOperationException("The current user has no branch assigned."));
 
         await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-        var branch = await dbContext.Branches
-            .AsNoTracking()
-            .FirstOrDefaultAsync(item => item.Id == branchId, cancellationToken);
+        var branches = canSelectBranch
+            ? await dbContext.Branches
+                .AsNoTracking()
+                .Where(item => !item.IsDeleted)
+                .OrderBy(item => item.Name)
+                .Select(item => new EstimateBranchOption(item.Id, item.Name, item.BranchCode))
+                .ToListAsync(cancellationToken)
+            : Array.Empty<EstimateBranchOption>().ToList();
 
-        var snapshot = await LoadSnapshotAsync(dbContext, branchId, cancellationToken);
+        var selectedBranch = scopedBranchId is int id
+            ? await dbContext.Branches
+                .AsNoTracking()
+                .FirstOrDefaultAsync(item => item.Id == id, cancellationToken)
+            : null;
+
+        var snapshot = await LoadSnapshotAsync(dbContext, scopedBranchId, cancellationToken);
 
         return new EstimateListContext(
-            branch?.Name ?? "—",
-            branch?.BranchCode ?? "—",
+            selectedBranch?.Name ?? (canSelectBranch ? "All branches" : "—"),
+            selectedBranch?.BranchCode ?? (canSelectBranch ? "ALL" : "—"),
             BuildStats(snapshot.Latest),
             BuildTabCounts(snapshot),
-            snapshot.Latest.Count);
+            snapshot.Latest.Count,
+            canSelectBranch,
+            branches);
     }
 
     public async Task<EstimateQueuePage> GetQueuePageAsync(
@@ -340,15 +382,18 @@ public sealed class EstimateService : IEstimateService
     {
         ArgumentNullException.ThrowIfNull(filter);
 
-        var branchId = _currentUser.BranchId
-            ?? throw new InvalidOperationException("The current user has no branch assigned.");
+        var canSelectBranch = _currentUser.HasPermission(Permissions.BranchesViewAll);
+        int? scopedBranchId = canSelectBranch
+            ? (filter.BranchId is > 0 ? filter.BranchId : null)
+            : (_currentUser.BranchId
+                ?? throw new InvalidOperationException("The current user has no branch assigned."));
 
         var page = Math.Max(1, filter.Page);
         var pageSize = Math.Clamp(filter.PageSize, 1, 100);
 
         await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-        var snapshot = await LoadSnapshotAsync(dbContext, branchId, cancellationToken);
+        var snapshot = await LoadSnapshotAsync(dbContext, scopedBranchId, cancellationToken);
 
         var source = filter.Tab == EstimateListTab.Superseded
             ? snapshot.Superseded
@@ -399,7 +444,9 @@ public sealed class EstimateService : IEstimateService
         string VehiclePlate,
         string VehicleMake,
         string VehicleModel,
-        int VehicleModelYear);
+        int VehicleModelYear,
+        string BranchName,
+        string BranchCode);
 
     private sealed record EstimateSnapshot(
         IReadOnlyList<EstimateQueueRow> Latest,
@@ -407,14 +454,19 @@ public sealed class EstimateService : IEstimateService
 
     private static async Task<EstimateSnapshot> LoadSnapshotAsync(
         AppDbContext dbContext,
-        int branchId,
+        int? branchId,
         CancellationToken cancellationToken)
     {
-        var estimates = await dbContext.Estimates
+        var query = dbContext.Estimates
             .AsNoTracking()
-            .Where(estimate =>
-                estimate.RepairOrder != null &&
-                estimate.RepairOrder.BranchId == branchId)
+            .Where(estimate => estimate.RepairOrder != null);
+
+        if (branchId is int scopedBranchId)
+        {
+            query = query.Where(estimate => estimate.RepairOrder!.BranchId == scopedBranchId);
+        }
+
+        var estimates = await query
             .Select(estimate => new EstimateSnapshotRow(
                 estimate.Id,
                 estimate.RepairOrderId,
@@ -443,7 +495,13 @@ public sealed class EstimateService : IEstimateService
                     : string.Empty,
                 estimate.RepairOrder.Vehicle != null
                     ? estimate.RepairOrder.Vehicle.ModelYear
-                    : 0))
+                    : 0,
+                estimate.RepairOrder.Branch != null
+                    ? estimate.RepairOrder.Branch.Name
+                    : "—",
+                estimate.RepairOrder.Branch != null
+                    ? estimate.RepairOrder.Branch.BranchCode
+                    : "—"))
             .ToListAsync(cancellationToken);
 
         var latestByOrder = estimates
@@ -457,13 +515,19 @@ public sealed class EstimateService : IEstimateService
         var latestIds = latestByOrder.Select(row => row.Id).ToHashSet();
         var superseded = estimates.Where(row => !latestIds.Contains(row.Id)).ToList();
 
-        var pendingApprovalIds = await dbContext.ApprovalRequests
+        var approvalsQuery = dbContext.ApprovalRequests
             .AsNoTracking()
             .Where(approval =>
-                approval.BranchId == branchId &&
                 approval.RequestType == ApprovalRequestTypes.EstimateDiscount &&
                 approval.ReferenceType == ApprovalReferenceTypes.Estimate &&
-                approval.Status == ApprovalRequestStatus.Pending)
+                approval.Status == ApprovalRequestStatus.Pending);
+
+        if (branchId is int approvalBranchId)
+        {
+            approvalsQuery = approvalsQuery.Where(approval => approval.BranchId == approvalBranchId);
+        }
+
+        var pendingApprovalIds = await approvalsQuery
             .Select(approval => approval.ReferenceId)
             .Distinct()
             .ToListAsync(cancellationToken);
@@ -505,7 +569,9 @@ public sealed class EstimateService : IEstimateService
                 row.UpdatedAt,
                 followUpDates.GetValueOrDefault(row.Id),
                 pendingSet.Contains(row.Id),
-                isSuperseded);
+                isSuperseded,
+                row.BranchName,
+                row.BranchCode);
 
         return new EstimateSnapshot(
             latestByOrder.Select(row => ToRow(row, false)).ToList(),
@@ -572,14 +638,24 @@ public sealed class EstimateService : IEstimateService
         int repairOrderId,
         CancellationToken cancellationToken = default)
     {
-        var branchId = _currentUser.BranchId
-            ?? throw new InvalidOperationException("The current user has no branch assigned.");
+        var canViewAll = _currentUser.HasPermission(Permissions.BranchesViewAll);
+        var userBranchId = canViewAll
+            ? _currentUser.BranchId
+            : (_currentUser.BranchId
+                ?? throw new InvalidOperationException("The current user has no branch assigned."));
 
         await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-        var orderInfo = await dbContext.RepairOrders
+        var orderQuery = dbContext.RepairOrders
             .AsNoTracking()
-            .Where(order => order.Id == repairOrderId && order.BranchId == branchId)
+            .Where(order => order.Id == repairOrderId);
+
+        if (!canViewAll && userBranchId is int scopedBranchId)
+        {
+            orderQuery = orderQuery.Where(order => order.BranchId == scopedBranchId);
+        }
+
+        var orderInfo = await orderQuery
             .Select(order => new
             {
                 order.Id,
@@ -757,7 +833,7 @@ public sealed class EstimateService : IEstimateService
             versions,
             latest.DiscountAmount,
             latest.DiscountReason,
-            latest.Status == (int)EstimateStatus.Draft,
+            latest.Status == (int)EstimateStatus.Draft && _currentUser.HasPermission(Permissions.EstimatesPrice),
             approval,
             statusHistoryRows);
     }

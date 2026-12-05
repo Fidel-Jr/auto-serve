@@ -104,6 +104,21 @@
                     }
                 </select>
             </div>
+
+            @if (context?.CanSelectBranch == true)
+            {
+                <div class="rol-filter">
+                    <label class="rol-label" for="roBranchFilter">Branch</label>
+                    <select id="roBranchFilter" class="rol-input rol-select"
+                            @bind="branchFilter" @bind:after="OnBranchChangedAsync">
+                        <option value="">All branches</option>
+                        @foreach (var branch in context.Branches ?? Array.Empty<RepairOrderBranchOption>())
+                        {
+                            <option value="@branch.Id">@branch.Name (@branch.BranchCode)</option>
+                        }
+                    </select>
+                </div>
+            }
         </div>
 
         @if (!string.IsNullOrWhiteSpace(errorMessage))
@@ -116,6 +131,10 @@
                 <thead>
                     <tr>
                         <th>RO number</th>
+                        @if (context?.CanSelectBranch == true)
+                        {
+                            <th>Branch</th>
+                        }
                         <th>Customer</th>
                         <th>Vehicle</th>
                         <th>Technician</th>
@@ -156,6 +175,13 @@
                         {
                             <tr>
                                 <td class="rol-ro">@row.RoNumber</td>
+                                @if (context?.CanSelectBranch == true)
+                                {
+                                    <td>
+                                        <span class="rol-customer-name">@row.BranchCode</span>
+                                        <span class="rol-customer-type">@row.BranchName</span>
+                                    </td>
+                                }
                                 <td>
                                     <span class="rol-customer-name">@row.CustomerName</span>
                                     <span class="rol-customer-type">@(row.CustomerType == CustomerType.Company ? "Company" : "Individual")</span>
@@ -251,6 +277,7 @@
     private RepairOrderPage? result;
     private string search = string.Empty;
     private string technicianFilter = string.Empty;
+    private string branchFilter = string.Empty;
     private int? statusFilter;
     private int page = 1;
     private bool isLoading = true;
@@ -258,7 +285,9 @@
     private string? errorMessage;
     private int loadVersion;
 
-    private int ColumnCount => canViewCosts ? 8 : 7;
+    private int? SelectedBranchId => int.TryParse(branchFilter, out var branchId) ? branchId : null;
+
+    private int ColumnCount => (canViewCosts ? 8 : 7) + (context?.CanSelectBranch == true ? 1 : 0);
 
     private int StartItem => result is null || result.TotalCount == 0
         ? 0
@@ -315,6 +344,21 @@
         await LoadAsync();
     }
 
+    private async Task OnBranchChangedAsync()
+    {
+        technicianFilter = string.Empty;
+        try
+        {
+            context = await RepairOrderService.GetListContextAsync(SelectedBranchId);
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+        }
+
+        await ResetAndLoadAsync();
+    }
+
     private async Task LoadAsync()
     {
         var version = ++loadVersion;
@@ -329,7 +373,8 @@
                 statusFilter,
                 int.TryParse(technicianFilter, out var technicianId) ? technicianId : null,
                 page,
-                PageSize);
+                PageSize,
+                SelectedBranchId);
 
             var loaded = await RepairOrderService.GetPageAsync(filter);
 

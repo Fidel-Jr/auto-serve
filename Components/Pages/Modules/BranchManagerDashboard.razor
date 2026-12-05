@@ -1,0 +1,336 @@
+@using AutoServe.Services.Dashboard
+@inject IBranchManagerDashboardService BranchManagerDashboardService
+
+<div class="bmd-page">
+    <header class="bmd-header">
+        <div>
+            <h1 class="bmd-title">Branch manager dashboard</h1>
+            <p class="bmd-subtitle">
+                <span class="bmd-branch-chip">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4 21V8l8-3 8 3v13" />
+                        <path d="M9 21v-5h6v5" />
+                    </svg>
+                    @(dashboard is not null ? $"{dashboard.BranchName} ({dashboard.BranchCode})" : "Current branch")
+                </span>
+                @if (dashboard is not null)
+                {
+                    <span class="bmd-updated">Updated @LocalDateTime(dashboard.LastUpdatedAt)</span>
+                }
+            </p>
+        </div>
+
+        <div class="bmd-header-right">
+            <div class="bmd-range" role="group" aria-label="Date range">
+                <button type="button" class="bmd-range-btn @(selectedRange == DashboardDateRange.Today ? "is-active" : string.Empty)"
+                        disabled="@isLoading" @onclick="() => SelectRangeAsync(DashboardDateRange.Today)">
+                    Today
+                </button>
+                <button type="button" class="bmd-range-btn @(selectedRange == DashboardDateRange.ThisWeek ? "is-active" : string.Empty)"
+                        disabled="@isLoading" @onclick="() => SelectRangeAsync(DashboardDateRange.ThisWeek)">
+                    This week
+                </button>
+                <button type="button" class="bmd-range-btn @(selectedRange == DashboardDateRange.ThisMonth ? "is-active" : string.Empty)"
+                        disabled="@isLoading" @onclick="() => SelectRangeAsync(DashboardDateRange.ThisMonth)">
+                    This month
+                </button>
+            </div>
+
+            <div class="bmd-quick-actions">
+                <a class="bmd-btn bmd-btn-primary" href="/approvals">
+                    Approvals
+                    @if ((dashboard?.Totals.PendingApprovalsCount ?? 0) > 0)
+                    {
+                        <span class="bmd-pill">@dashboard!.Totals.PendingApprovalsCount</span>
+                    }
+                </a>
+                <a class="bmd-btn bmd-btn-secondary" href="/reports/sales">Sales report</a>
+                <a class="bmd-btn bmd-btn-secondary" href="/admin/users">Users</a>
+            </div>
+        </div>
+    </header>
+
+    @if (isLoading && dashboard is null)
+    {
+        <div class="bmd-card bmd-loading" role="status" aria-live="polite">
+            <span class="bmd-spinner" aria-hidden="true"></span>
+            <span>Loading branch manager dashboard...</span>
+        </div>
+    }
+    else if (errorMessage is not null)
+    {
+        <div class="bmd-alert bmd-alert-error" role="alert">@errorMessage</div>
+    }
+    else if (dashboard is not null)
+    {
+        <div class="bmd-stats">
+            <section class="bmd-stat">
+                <span class="bmd-stat-label">Billed (@RangeLabel)</span>
+                <strong class="bmd-stat-value">@Peso(dashboard.Totals.BilledAmount)</strong>
+                <span class="bmd-stat-note">Non-voided invoices net of refunds</span>
+            </section>
+            <section class="bmd-stat">
+                <span class="bmd-stat-label">Collected (@RangeLabel)</span>
+                <strong class="bmd-stat-value">@Peso(dashboard.Totals.CollectedAmount)</strong>
+                <span class="bmd-stat-note">
+                    RO @Peso(dashboard.Totals.RepairCollectedAmount) · POS @Peso(dashboard.Totals.PosCollectedAmount)
+                </span>
+            </section>
+            <section class="bmd-stat">
+                <span class="bmd-stat-label">Outstanding receivables</span>
+                <strong class="bmd-stat-value">@Peso(dashboard.Totals.OutstandingBalance)</strong>
+                <span class="bmd-stat-note @(dashboard.Totals.OverdueBalance > 0 ? "is-warn" : string.Empty)">
+                    @(dashboard.Totals.OverdueInvoiceCount > 0
+                        ? $"{Peso(dashboard.Totals.OverdueBalance)} overdue ({dashboard.Totals.OverdueInvoiceCount})"
+                        : $"{dashboard.Totals.UnpaidInvoiceCount} open invoice(s)")
+                </span>
+            </section>
+            <section class="bmd-stat">
+                <span class="bmd-stat-label">Pending approvals</span>
+                <strong class="bmd-stat-value @(dashboard.Totals.PendingApprovalsCount > 0 ? "is-warn" : string.Empty)">
+                    @dashboard.Totals.PendingApprovalsCount
+                </strong>
+                <span class="bmd-stat-note">@WaitingSummary(dashboard.Totals)</span>
+            </section>
+            <section class="bmd-stat">
+                <span class="bmd-stat-label">Open repair orders</span>
+                <strong class="bmd-stat-value">@dashboard.Totals.OpenRepairOrders</strong>
+                <span class="bmd-stat-note">
+                    @dashboard.Totals.CompletedInRange completed · @dashboard.Totals.WaitingEstimates awaiting estimate
+                </span>
+            </section>
+            <section class="bmd-stat">
+                <span class="bmd-stat-label">Low-stock parts</span>
+                <strong class="bmd-stat-value @(dashboard.Totals.LowStockCount > 0 ? "is-warn" : string.Empty)">
+                    @dashboard.Totals.LowStockCount
+                </strong>
+                <span class="bmd-stat-note @(dashboard.Totals.OutOfStockCount > 0 ? "is-warn" : string.Empty)">
+                    @(dashboard.Totals.OutOfStockCount > 0
+                        ? $"{dashboard.Totals.OutOfStockCount} out of stock"
+                        : "At or below reorder level")
+                </span>
+            </section>
+        </div>
+
+        <div class="bmd-mid-grid">
+            <section class="bmd-card">
+                <header class="bmd-card-head">
+                    <div>
+                        <h2 class="bmd-card-title">Billed &amp; collected</h2>
+                        <p class="bmd-card-sub">
+                            @(selectedRange == DashboardDateRange.Today ? "Last 7 days" : RangeLabel)
+                        </p>
+                    </div>
+                    <a class="bmd-viewall" href="/reports/sales">Sales report</a>
+                </header>
+
+                <div class="bmd-trend">
+                    @{
+                        var maxTrend = Math.Max(1m, dashboard.Trend.SelectMany(p => new[] { p.Billed, p.Collected }).DefaultIfEmpty(0m).Max());
+                    }
+                    @foreach (var point in dashboard.Trend)
+                    {
+                        var billedPct = (int)Math.Round(Math.Max(0m, point.Billed) * 100m / maxTrend);
+                        var collectedPct = (int)Math.Round(Math.Max(0m, point.Collected) * 100m / maxTrend);
+                        <div class="bmd-trend-col" title="@point.Label — Billed @Peso(point.Billed), Collected @Peso(point.Collected)">
+                            <div class="bmd-trend-bars">
+                                <span class="bmd-trend-bar is-billed" style="height:@(billedPct)%"></span>
+                                <span class="bmd-trend-bar is-collected" style="height:@(collectedPct)%"></span>
+                            </div>
+                            <span class="bmd-trend-label">@point.Label</span>
+                        </div>
+                    }
+                </div>
+                <div class="bmd-legend">
+                    <span><i class="bmd-swatch is-billed"></i> Billed</span>
+                    <span><i class="bmd-swatch is-collected"></i> Collected</span>
+                </div>
+            </section>
+
+            <section class="bmd-card">
+                <header class="bmd-card-head">
+                    <div>
+                        <h2 class="bmd-card-title">Workshop pipeline</h2>
+                        <p class="bmd-card-sub">Open repair orders by stage</p>
+                    </div>
+                    <a class="bmd-viewall" href="/repair-orders">Repair orders</a>
+                </header>
+
+                <div class="bmd-stages">
+                    @{
+                        var maxStage = Math.Max(1, dashboard.Stages.Select(s => s.Count).DefaultIfEmpty(0).Max());
+                    }
+                    @foreach (var stage in dashboard.Stages)
+                    {
+                        var widthPct = (int)Math.Round(stage.Count * 100.0 / maxStage);
+                        <div class="bmd-stage-row">
+                            <span class="bmd-stage-label">@stage.Label</span>
+                            <div class="bmd-stage-track">
+                                <span class="bmd-stage-fill @(stage.IsBottleneck && stage.Count > 0 ? "is-bottleneck" : string.Empty)"
+                                      style="width:@(widthPct)%"></span>
+                            </div>
+                            <strong class="bmd-stage-count">@stage.Count</strong>
+                        </div>
+                    }
+                </div>
+            </section>
+        </div>
+
+        <div class="bmd-bottom-grid">
+            <section class="bmd-card">
+                <header class="bmd-card-head">
+                    <div>
+                        <h2 class="bmd-card-title">Pending approvals</h2>
+                        <p class="bmd-card-sub">Oldest requests waiting for your decision</p>
+                    </div>
+                    <a class="bmd-viewall" href="/approvals">Review all</a>
+                </header>
+
+                @if (dashboard.PendingApprovals.Count == 0)
+                {
+                    <p class="bmd-empty">No pending approval requests for your branch.</p>
+                }
+                else
+                {
+                    <div class="bmd-list">
+                        @foreach (var req in dashboard.PendingApprovals)
+                        {
+                            <div class="bmd-list-row">
+                                <div>
+                                    <p class="bmd-list-title">@req.RequestTypeText · @req.ReferenceLabel</p>
+                                    <p class="bmd-list-meta">Requested by @req.RequestedByName · @RelativeAge(req.CreatedAt)</p>
+                                </div>
+                                <strong class="bmd-list-amount">@Peso(req.Amount)</strong>
+                            </div>
+                        }
+                    </div>
+                }
+            </section>
+
+            <section class="bmd-card">
+                <header class="bmd-card-head">
+                    <div>
+                        <h2 class="bmd-card-title">Low stock &amp; accounts at risk</h2>
+                        <p class="bmd-card-sub">Parts to reorder and overdue company balances</p>
+                    </div>
+                    <a class="bmd-viewall" href="/low-stock">Low stock</a>
+                </header>
+
+                @if (dashboard.LowStockItems.Count == 0 && dashboard.AccountsAtRisk.Count == 0)
+                {
+                    <p class="bmd-empty">No low-stock alerts or overdue accounts in this branch.</p>
+                }
+                else
+                {
+                    <div class="bmd-list">
+                        @foreach (var item in dashboard.LowStockItems)
+                        {
+                            <div class="bmd-list-row">
+                                <div>
+                                    <p class="bmd-list-title">@item.PartName</p>
+                                    <p class="bmd-list-meta">@item.PartNo · Reorder at @item.ReorderLevel</p>
+                                </div>
+                                <span class="bmd-badge @(item.QuantityOnHand <= 0 ? "is-danger" : "is-warn")">
+                                    @item.QuantityOnHand on hand
+                                </span>
+                            </div>
+                        }
+
+                        @foreach (var acct in dashboard.AccountsAtRisk)
+                        {
+                            <div class="bmd-list-row">
+                                <div>
+                                    <p class="bmd-list-title">@acct.Name</p>
+                                    <p class="bmd-list-meta">
+                                        @acct.CustomerNo · Balance @Peso(acct.Balance)
+                                    </p>
+                                </div>
+                                <span class="bmd-badge is-danger">
+                                    @(acct.OverdueAmount > 0m ? $"{Peso(acct.OverdueAmount)} overdue" : "Near limit")
+                                </span>
+                            </div>
+                        }
+                    </div>
+                }
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    private BranchManagerDashboardModel? dashboard;
+    private DashboardDateRange selectedRange = DashboardDateRange.Today;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    private string RangeLabel => selectedRange switch
+    {
+        DashboardDateRange.ThisWeek => "This week",
+        DashboardDateRange.ThisMonth => "This month",
+        _ => "Today"
+    };
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task SelectRangeAsync(DashboardDateRange range)
+    {
+        if (selectedRange == range) return;
+        selectedRange = range;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            dashboard = await BranchManagerDashboardService.GetBranchAsync(selectedRange);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static string WaitingSummary(BranchManagerTotals totals)
+    {
+        if (totals.PendingApprovalsCount == 0)
+        {
+            return "Inbox clear";
+        }
+
+        return totals.OldestPendingDays switch
+        {
+            null or 0 => "Oldest waiting today",
+            1 => "Oldest waiting 1 day",
+            var d => $"Oldest waiting {d} days"
+        };
+    }
+
+    private static string RelativeAge(DateTime utcTime)
+    {
+        var days = (int)Math.Max(0, (DateTime.UtcNow - utcTime).TotalDays);
+        return days switch
+        {
+            0 => "today",
+            1 => "1 day ago",
+            _ => $"{days} days ago"
+        };
+    }
+
+    private static string LocalDateTime(DateTime value)
+    {
+        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
+        return local.ToString("MMM d, h:mm tt");
+    }
+
+    private static string Peso(decimal value) => $"\u20B1{value:N2}";
+}

@@ -1,0 +1,358 @@
+@page "/pos/transactions/{Id:int}"
+@attribute [Authorize(Policy = Permissions.PosView)]
+@using AutoServe.Services.PointOfSale
+@using AutoServe.Entities.Billing
+@using AutoServe.Services.Billing
+@inject IPosService PosService
+@inject IRefundVoidService RefundVoidService
+@inject ICurrentUser CurrentUser
+@inject NavigationManager Navigation
+
+<div class="pos-page">
+    <a class="pos-back" href="/pos/transactions">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16"
+             fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+             stroke-linejoin="round" aria-hidden="true">
+            <path d="M15 18l-6-6 6-6" />
+        </svg>
+        Back to transactions
+    </a>
+
+    @if (isLoading)
+    {
+        <div class="pos-state" role="status">
+            <span class="pos-spinner" aria-hidden="true"></span>
+            <span>Loading transaction...</span>
+        </div>
+    }
+    else if (transaction is null)
+    {
+        <div class="pos-card">
+            <div class="pos-empty">
+                <p>POS transaction not found.</p>
+                <a class="pos-btn pos-btn-secondary" href="/pos/transactions">Back to transactions</a>
+            </div>
+        </div>
+    }
+    else
+    {
+        <header class="pos-header">
+            <div>
+                <h1 class="pos-title">@transaction.PosNumber</h1>
+                <p class="pos-subtitle">
+                    <span class="pos-badge pos-badge-posted">@transaction.StatusText</span>
+                    <span>@LocalDate(transaction.CreatedAt)</span>
+                    <span class="pos-dot">&middot;</span>
+                    <span>@transaction.CashierName</span>
+                </p>
+            </div>
+            <div class="pos-actions">
+                @if (transaction.InvoiceId is not null && CurrentUser.HasPermission(Permissions.BillingRequestRefund))
+                {
+                    <button type="button" class="pos-btn pos-btn-secondary" @onclick="OpenRefundDialog">
+                        Request refund
+                    </button>
+                }
+            </div>
+        </header>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="pos-alert pos-alert-error" role="alert">@errorMessage</div>
+        }
+
+        <div class="pos-detail-grid">
+            <div class="pos-detail-main">
+                <section class="pos-card">
+                    <div class="pos-card-head">
+                        <h2 class="pos-card-title">Transaction details</h2>
+                    </div>
+                    <div class="pos-meta-grid">
+                        <div class="pos-meta-item">
+                            <span class="pos-meta-label">Date and time</span>
+                            <span class="pos-meta-value">@LocalDate(transaction.CreatedAt)</span>
+                        </div>
+                        <div class="pos-meta-item">
+                            <span class="pos-meta-label">Customer</span>
+                            <span class="pos-meta-value">@(transaction.CustomerName ?? "Walk-in customer")</span>
+                        </div>
+                        <div class="pos-meta-item">
+                            <span class="pos-meta-label">Cashier</span>
+                            <span class="pos-meta-value">@transaction.CashierName</span>
+                        </div>
+                        <div class="pos-meta-item">
+                            <span class="pos-meta-label">Payment method</span>
+                            <span class="pos-meta-value">@transaction.PaymentMethodText</span>
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(transaction.ReferenceNumber))
+                        {
+                            <div class="pos-meta-item">
+                                <span class="pos-meta-label">Reference number</span>
+                                <span class="pos-meta-value">@transaction.ReferenceNumber</span>
+                            </div>
+                        }
+                        <div class="pos-meta-item">
+                            <span class="pos-meta-label">Items</span>
+                            <span class="pos-meta-value">@CountLabel(ItemUnitCount, "unit")</span>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="pos-card">
+                    <div class="pos-card-head">
+                        <h2 class="pos-card-title">Items sold</h2>
+                        <span class="pos-count">@transaction.Items.Count</span>
+                    </div>
+                    <div class="pos-table-scroll">
+                        <table class="pos-table pos-items-table">
+                            <thead>
+                                <tr>
+                                    <th>Part</th>
+                                    <th class="pos-align-right">Qty</th>
+                                    <th class="pos-align-right">Unit price</th>
+                                    <th class="pos-align-right">Line total</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in transaction.Items)
+                                {
+                                    <tr>
+                                        <td class="pos-part-cell">
+                                            <span class="pos-part-name">@item.Name</span>
+                                            <span class="pos-part-no">@item.PartNo</span>
+                                        </td>
+                                        <td class="pos-align-right">@item.Quantity</td>
+                                        <td class="pos-align-right">@Peso(item.UnitPrice)</td>
+                                        <td class="pos-align-right pos-line-total">@Peso(item.LineTotal)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </div>
+
+            <aside class="pos-detail-side">
+                <section class="pos-card pos-summary-card">
+                    <div class="pos-card-head">
+                        <h2 class="pos-card-title">Summary</h2>
+                    </div>
+                    <div class="pos-totals">
+                        <div class="pos-total-row">
+                            <span>Subtotal</span>
+                            <span class="pos-align-right">@Peso(transaction.Subtotal)</span>
+                        </div>
+                        <div class="pos-total-row">
+                            <span>Discount</span>
+                            <span class="pos-align-right">@Peso(transaction.DiscountAmount)</span>
+                        </div>
+                        <div class="pos-total-row">
+                            <span>VAT 12%</span>
+                            <span class="pos-align-right">@Peso(transaction.VatAmount)</span>
+                        </div>
+                        <div class="pos-total-row pos-total-grand">
+                            <span>Total</span>
+                            <span class="pos-align-right pos-total">@Peso(transaction.TotalAmount)</span>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="pos-card">
+                    <div class="pos-card-head">
+                        <h2 class="pos-card-title">Payment</h2>
+                    </div>
+                    <div class="pos-pay-list">
+                        <div class="pos-pay-row">
+                            <span>Method</span>
+                            <span class="pos-pay-value">@transaction.PaymentMethodText</span>
+                        </div>
+                        <div class="pos-pay-row">
+                            <span>Amount tendered</span>
+                            <span class="pos-pay-value">@Peso(transaction.AmountTendered)</span>
+                        </div>
+                        <div class="pos-pay-row">
+                            <span>Change</span>
+                            <span class="pos-pay-value">@Peso(transaction.ChangeAmount)</span>
+                        </div>
+                        <div class="pos-pay-row">
+                            <span>Amount paid</span>
+                            <span class="pos-pay-value">@Peso(transaction.AmountPaid)</span>
+                        </div>
+                        @if (transaction.PaymentNo is { Length: > 0 })
+                        {
+                            <div class="pos-pay-row">
+                                <span>Receipt</span>
+                                <a class="pos-pay-link" href="@($"/receipts/{transaction.PaymentId}")">
+                                    @transaction.PaymentNo
+                                </a>
+                            </div>
+                        }
+                        @if (transaction.InvoiceNo is { Length: > 0 } && transaction.InvoiceId is int detailInvoiceId)
+                        {
+                            <div class="pos-pay-row">
+                                <span>Invoice</span>
+                                <a class="pos-pay-link" href="@($"/invoices/{detailInvoiceId}")">
+                                    @transaction.InvoiceNo
+                                </a>
+                            </div>
+                        }
+                    </div>
+                </section>
+            </aside>
+        </div>
+    }
+
+    @if (showRefundDialog && transaction is not null && transaction.InvoiceId is int invoiceId)
+    {
+        <div class="pos-modal-backdrop" @onclick="CloseRefundDialog"></div>
+        <section class="pos-modal" role="dialog" aria-modal="true" aria-labelledby="posRefundTitle">
+            <div class="pos-modal-header">
+                <div>
+                    <h2 id="posRefundTitle" class="pos-modal-title">Request refund</h2>
+                    <p class="pos-modal-subtitle">
+                        @transaction.PosNumber · Invoice @transaction.InvoiceNo · Amount paid
+                        @Peso(transaction.AmountPaid)
+                    </p>
+                </div>
+                <button type="button" class="pos-modal-close" aria-label="Close"
+                        @onclick="CloseRefundDialog">&times;</button>
+            </div>
+
+            <div class="pos-modal-body">
+                @if (!string.IsNullOrWhiteSpace(refundError))
+                {
+                    <div class="pos-alert pos-alert-error" role="alert">@refundError</div>
+                }
+
+                <div class="pos-field">
+                    <label class="pos-label" for="posRefundAmount">Amount <span class="pos-required">Required</span></label>
+                    <input id="posRefundAmount" class="pos-input" type="number" min="0.01"
+                           step="0.01" max="@transaction.AmountPaid.ToString("0.##")"
+                           @bind="refundAmount" @bind:event="oninput" />
+                    <p class="pos-hint">
+                        The refund cannot be more than the amount paid of @Peso(transaction.AmountPaid).
+                        Stock for the POS items is returned when the refund is approved.
+                    </p>
+                </div>
+
+                <div class="pos-field">
+                    <label class="pos-label" for="posRefundReason">Reason <span class="pos-required">Required</span></label>
+                    <textarea id="posRefundReason" class="pos-input pos-textarea" rows="3"
+                              placeholder="Why is this sale being refunded?"
+                              @bind="refundReason" @bind:event="oninput"></textarea>
+                </div>
+
+                <div class="pos-modal-actions">
+                    <button type="button" class="pos-btn pos-btn-secondary" @onclick="CloseRefundDialog">Cancel</button>
+                    <button type="button" class="pos-btn pos-btn-primary"
+                            disabled="@(isRequestingRefund || refundAmount is not > 0m ||
+                                refundAmount > transaction.AmountPaid || string.IsNullOrWhiteSpace(refundReason))"
+                            @onclick="RequestRefundAsync">
+                        @(isRequestingRefund ? "Requesting..." : "Request refund")
+                    </button>
+                </div>
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private AutoServe.Services.PointOfSale.PosTransactionDetailView? transaction;
+    private string errorMessage = string.Empty;
+    private bool isLoading = true;
+
+    private bool showRefundDialog;
+    private bool isRequestingRefund;
+    private decimal? refundAmount;
+    private string? refundReason;
+    private string? refundError;
+
+    private int ItemUnitCount => transaction?.Items.Sum(item => item.Quantity) ?? 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        errorMessage = string.Empty;
+        isLoading = true;
+
+        try
+        {
+            transaction = await PosService.GetTransactionAsync(Id);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OpenRefundDialog()
+    {
+        refundError = null;
+        refundAmount = transaction?.AmountPaid;
+        refundReason = null;
+        showRefundDialog = true;
+    }
+
+    private void CloseRefundDialog()
+    {
+        if (isRequestingRefund)
+        {
+            return;
+        }
+
+        showRefundDialog = false;
+    }
+
+    private async Task RequestRefundAsync()
+    {
+        if (transaction is null || transaction.InvoiceId is not int invoiceId ||
+            refundAmount is not > 0m || refundAmount > transaction.AmountPaid ||
+            string.IsNullOrWhiteSpace(refundReason))
+        {
+            return;
+        }
+
+        isRequestingRefund = true;
+        refundError = null;
+
+        try
+        {
+            await RefundVoidService.RequestRefundAsync(
+                invoiceId, refundAmount.Value, refundReason!.Trim());
+            showRefundDialog = false;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+            refundError = ex.Message;
+        }
+        finally
+        {
+            isRequestingRefund = false;
+        }
+    }
+
+    private static string CountLabel(int count, string singular) =>
+        count == 1 ? $"1 {singular}" : $"{count} {singular}s";
+
+    private static string LocalDate(DateTime value)
+    {
+        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
+        return local.ToString("MMM d, yyyy 'at' h:mm tt");
+    }
+
+    private static string Peso(decimal value) =>
+        $"\u20B1{value:N2}";
+}

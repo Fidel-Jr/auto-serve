@@ -1,0 +1,144 @@
+@page "/receipts/{Id:int}"
+@attribute [Authorize(Policy = Permissions.BillingView)]
+@using AutoServe.Services.Billing
+@inject IPaymentService PaymentService
+@inject IJSRuntime JS
+
+<div class="rct-page">
+    <nav class="rct-toolbar" aria-label="Receipt actions">
+        <a class="rct-btn rct-btn-secondary" href="@(receipt is null ? "/invoices" : $"/invoices/{receipt.InvoiceId}")">
+            Back to invoice
+        </a>
+        @if (receipt is not null)
+        {
+            <button type="button" class="rct-btn rct-btn-primary" @onclick="PrintAsync">
+                Print receipt
+            </button>
+        }
+    </nav>
+
+    @if (isLoading)
+    {
+        <section class="rct-state" role="status">Loading receipt...</section>
+    }
+    else if (receipt is null)
+    {
+        <section class="rct-state">
+            <h1 class="rct-state-title">Receipt not found</h1>
+            <p>@(errorMessage ?? "This receipt may have been removed or belongs to another branch.")</p>
+        </section>
+    }
+    else
+    {
+        <article class="rct-sheet">
+            <header class="rct-header">
+                <div>
+                    <strong class="rct-brand"><span>Auto</span>Serve</strong>
+                    <span class="rct-caption">OFFICIAL RECEIPT</span>
+                </div>
+                <div class="rct-number">
+                    <span>Receipt no.</span>
+                    <strong>@receipt.ReceiptNo</strong>
+                    <small>@LocalDateTime(receipt.PaidAt)</small>
+                </div>
+            </header>
+
+            <section class="rct-branch">
+                <strong>@receipt.BranchName (@receipt.BranchCode)</strong>
+                <span>@receipt.BranchAddress</span>
+                @if (!string.IsNullOrWhiteSpace(receipt.BranchContactNumber))
+                {
+                    <span>@receipt.BranchContactNumber</span>
+                }
+            </section>
+
+            <section class="rct-grid">
+                <div><span>Customer</span><strong>@receipt.CustomerName</strong><small>@receipt.CustomerNo</small></div>
+                <div>
+                    <span>Vehicle</span>
+                    <strong>@receipt.VehiclePlate</strong>
+                    <small>@receipt.VehicleDescription</small>
+                </div>
+                <div><span>Invoice</span><strong>@receipt.InvoiceNo</strong></div>
+                <div><span>Repair order</span><strong>@receipt.RoNumber</strong></div>
+            </section>
+
+            <section class="rct-payment">
+                <div class="rct-payment-main">
+                    <span>Amount received</span>
+                    <strong>@Peso(receipt.Amount)</strong>
+                </div>
+                <dl class="rct-details">
+                    <div><dt>Payment method</dt><dd>@receipt.PaymentMethodText</dd></div>
+                    @if (!string.IsNullOrWhiteSpace(receipt.ReferenceNumber))
+                    {
+                        <div><dt>Reference number</dt><dd>@receipt.ReferenceNumber</dd></div>
+                    }
+                    @if (receipt.AmountTendered is decimal tendered)
+                    {
+                        <div><dt>Amount tendered</dt><dd>@Peso(tendered)</dd></div>
+                    }
+                    @if (receipt.ChangeGiven is decimal change)
+                    {
+                        <div><dt>Change given</dt><dd>@Peso(change)</dd></div>
+                    }
+                    <div><dt>Received by</dt><dd>@receipt.ReceivedByName</dd></div>
+                </dl>
+            </section>
+
+            <section class="rct-summary">
+                <div><span>Invoice total</span><strong>@Peso(receipt.TotalAmount)</strong></div>
+                <div><span>Total paid</span><strong>@Peso(receipt.AmountPaid)</strong></div>
+                <div class="rct-summary-balance">
+                    <span>Remaining balance</span>
+                    <strong>@Peso(receipt.Balance)</strong>
+                </div>
+                <div><span>Invoice status</span><strong>@receipt.PaymentStatusText</strong></div>
+            </section>
+
+            <footer class="rct-footer">
+                <p>This is a system-generated receipt. Payments are append-only and cannot be edited or deleted.</p>
+                <p>Thank you for choosing AutoServe.</p>
+            </footer>
+        </article>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private ReceiptView? receipt;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            receipt = await PaymentService.GetReceiptAsync(Id);
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task PrintAsync() => await JS.InvokeVoidAsync("autoServePrint");
+
+    private static string Peso(decimal value) => $"\u20B1{value:N2}";
+
+    private static string LocalDateTime(DateTime value)
+    {
+        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
+        return local.ToString("MMM d, yyyy h:mm tt");
+    }
+}

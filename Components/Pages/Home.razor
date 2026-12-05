@@ -1,14 +1,24 @@
 @page "/"
 @attribute [Authorize]
 @using System.Globalization
+@using AutoServe.Components.Pages.Modules
 @using AutoServe.Entities.RepairOrder
 @using AutoServe.Services.Dashboard
 @inject IDashboardService DashboardService
 @inject ICurrentUser CurrentUser
+@inject NavigationManager Navigation
 
 <AuthorizeView>
     <Authorized>
-        @if (showFrontDesk)
+        @if (showAdminDashboard)
+        {
+            <AdminDashboard />
+        }
+        else if (showBranchManagerDashboard)
+        {
+            <BranchManagerDashboard />
+        }
+        else if (showFrontDesk)
         {
             <div class="fd-page">
                 <header class="fd-header">
@@ -23,7 +33,7 @@
                                     <path d="M9 21v-5h6v5" />
                                     <path d="M9 11h.01M15 11h.01M9 14h.01M15 14h.01" />
                                 </svg>
-                                @(dashboard?.BranchName ?? "—") (@(dashboard?.BranchCode ?? "—"))
+                                @(dashboard?.BranchName ?? "ï¿½") (@(dashboard?.BranchCode ?? "ï¿½"))
                             </span>
                             <span>@DateTime.Now.ToString("dddd, MMMM d, yyyy", CultureInfo.InvariantCulture)</span>
                         </p>
@@ -111,7 +121,7 @@
                                         {
                                             <div class="fd-row">
                                                 <div class="fd-row-info">
-                                                    <p class="fd-row-title"><strong>@item.RoNumber</strong> · @item.CustomerName</p>
+                                                    <p class="fd-row-title"><strong>@item.RoNumber</strong> ï¿½ @item.CustomerName</p>
                                                     <p class="fd-row-meta">@item.VehicleSummary</p>
                                                     <p class="fd-row-meta">Technician: @item.TechnicianName</p>
                                                     <p class="fd-row-note">Checked in @RelativeTime(item.CreatedAt)</p>
@@ -139,7 +149,7 @@
                                         {
                                             <div class="fd-row">
                                                 <div class="fd-row-info">
-                                                    <p class="fd-row-title"><strong>@item.RoNumber</strong> · @item.CustomerName</p>
+                                                    <p class="fd-row-title"><strong>@item.RoNumber</strong> ï¿½ @item.CustomerName</p>
                                                     <p class="fd-row-meta">@item.VehicleSummary</p>
                                                     <p class="fd-row-note">Job card encoded @RelativeTime(item.UpdatedAt)</p>
                                                 </div>
@@ -166,12 +176,12 @@
                                         {
                                             <div class="fd-row">
                                                 <div class="fd-row-info">
-                                                    <p class="fd-row-title"><strong>@item.RoNumber</strong> · @item.CustomerName</p>
+                                                    <p class="fd-row-title"><strong>@item.RoNumber</strong> ï¿½ @item.CustomerName</p>
                                                     <p class="fd-row-meta">
                                                         @item.VehicleSummary
                                                         @if (item.EstimateTotal is { } total)
                                                         {
-                                                            <text> · Estimate ?@total.ToString("N2", CultureInfo.InvariantCulture)</text>
+                                                            <text> ï¿½ Estimate ?@total.ToString("N2", CultureInfo.InvariantCulture)</text>
                                                         }
                                                     </p>
                                                     <p class="fd-row-note">@WaitingNote(item)</p>
@@ -199,7 +209,7 @@
                                         {
                                             <div class="fd-row">
                                                 <div class="fd-row-info">
-                                                    <p class="fd-row-title"><strong>@item.RoNumber</strong> · @item.CustomerName</p>
+                                                    <p class="fd-row-title"><strong>@item.RoNumber</strong> ï¿½ @item.CustomerName</p>
                                                     <p class="fd-row-meta">@item.VehicleSummary</p>
                                                     <p class="fd-row-note">
                                                         @(item.FollowUpDate is { } followUp
@@ -272,6 +282,10 @@
                 }
             </div>
         }
+        else if (showCashDesk)
+        {
+            <CashDesk />
+        }
         else
         {
             <h1 class="mb-1">
@@ -309,15 +323,48 @@
 
 @code {
     private FrontDeskDashboard? dashboard;
+    private bool showAdminDashboard;
+    private bool showBranchManagerDashboard;
     private bool showFrontDesk;
+    private bool showCashDesk;
     private bool isLoading = true;
     private string? errorMessage;
 
     protected override async Task OnInitializedAsync()
     {
-        showFrontDesk = CurrentUser.HasPermission(Permissions.DashboardView)
+        // Owner / Admin gets the read-only company dashboard, never a branch front desk.
+        showAdminDashboard =
+            string.Equals(CurrentUser.RoleName, RoleNames.Administrator, StringComparison.OrdinalIgnoreCase)
+            && CurrentUser.HasPermission(Permissions.BranchesViewAll)
+            && CurrentUser.HasPermission(Permissions.DashboardView);
+
+        // Branch Manager gets a branch-scoped operational & financial dashboard.
+        showBranchManagerDashboard = !showAdminDashboard
+            && string.Equals(CurrentUser.RoleName, RoleNames.BranchManager, StringComparison.OrdinalIgnoreCase)
+            && CurrentUser.HasPermission(Permissions.DashboardView);
+
+        // Inventory Staff's dashboard lives at /inventory.
+        if (!showAdminDashboard
+            && !showBranchManagerDashboard
+            && string.Equals(CurrentUser.RoleName, RoleNames.InventoryStaff, StringComparison.OrdinalIgnoreCase)
+            && CurrentUser.HasPermission(Permissions.PartsView))
+        {
+            Navigation.NavigateTo("/inventory", replace: true);
+            isLoading = false;
+            return;
+        }
+
+        showFrontDesk = !showAdminDashboard
+            && !showBranchManagerDashboard
+            && CurrentUser.HasPermission(Permissions.DashboardView)
             && CurrentUser.HasPermission(Permissions.RepairOrdersView)
             && CurrentUser.HasPermission(Permissions.EstimatesView);
+
+        // Cashiers get the cash desk as their dashboard.
+        showCashDesk = !showAdminDashboard
+            && !showBranchManagerDashboard
+            && !showFrontDesk
+            && CurrentUser.HasPermission(Permissions.CashDeskView);
 
         if (!showFrontDesk)
         {

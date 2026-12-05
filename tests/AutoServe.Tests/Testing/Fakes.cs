@@ -2,6 +2,7 @@ using System.Security.Claims;
 using AutoServe.Data;
 using AutoServe.Entities.RepairOrder;
 using AutoServe.Services.Auth;
+using AutoServe.Services.Billing;
 using AutoServe.Services.Documents;
 using AutoServe.Services.RepairOrders;
 
@@ -98,6 +99,7 @@ internal sealed class FakeRepairOrderService : IRepairOrderService
         ?? Task.FromResult<RepairOrderJobCard?>(null);
 
     public Task<RepairOrderListContext> GetListContextAsync(
+        int? branchId = null,
         CancellationToken cancellationToken = default) =>
         throw new NotImplementedException();
 
@@ -170,4 +172,51 @@ internal sealed class FakeStatusWorkflowService : IStatusWorkflowService
         Calls.Add(request);
         return Task.FromResult(new RepairOrder());
     }
+}
+
+internal sealed class FakeRefundVoidService : IRefundVoidService
+{
+    public List<(int InvoiceId, string Reason)> VoidRequests { get; } = new();
+    public List<(int InvoiceId, decimal Amount, string Reason)> RefundRequests { get; } = new();
+    public List<(int RefundVoidId, string? Remarks)> Approvals { get; } = new();
+    public List<(int RefundVoidId, string? Remarks)> Rejections { get; } = new();
+
+    public Task<int> RequestVoidAsync(int invoiceId, string reason, CancellationToken cancellationToken = default)
+    {
+        VoidRequests.Add((invoiceId, reason));
+        return Task.FromResult(0);
+    }
+
+    public Task<int> RequestRefundAsync(int invoiceId, decimal amount, string reason, CancellationToken cancellationToken = default)
+    {
+        RefundRequests.Add((invoiceId, amount, reason));
+        return Task.FromResult(0);
+    }
+
+    public Task ApproveAsync(int refundVoidId, string? remarks, CancellationToken cancellationToken = default)
+    {
+        Approvals.Add((refundVoidId, remarks));
+        return Task.CompletedTask;
+    }
+
+    public Task RejectAsync(int refundVoidId, string? remarks, CancellationToken cancellationToken = default)
+    {
+        Rejections.Add((refundVoidId, remarks));
+        return Task.CompletedTask;
+    }
+
+    public Task<RefundVoidDecisionView?> GetDecisionViewAsync(int refundVoidId, int? viewerId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<RefundVoidDecisionView?>(null);
+
+    public Task<IReadOnlyList<RefundVoidRequestView>> GetPendingAsync(int? branchId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<RefundVoidRequestView>>(Array.Empty<RefundVoidRequestView>());
+
+    public Task<bool> CanRequestVoidAsync(int invoiceId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
+
+    public Task<bool> CanRequestRefundAsync(int invoiceId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
+
+    public Task<decimal> GetMaxRefundAmountAsync(int invoiceId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(0m);
 }

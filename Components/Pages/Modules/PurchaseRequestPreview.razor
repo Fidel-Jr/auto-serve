@@ -1,4 +1,4 @@
-﻿@page "/purchase-orders/new"
+@page "/purchase-orders/new"
 @attribute [Authorize(Policy = Permissions.PartsRequestPurchaseOrder)]
 @using AutoServe.Services.Parts
 @inject IPurchaseOrderService PurchaseOrders
@@ -24,7 +24,7 @@
                 {
                     <span class="pon-branch-chip">@form.BranchName (@form.BranchCode)</span>
                 }
-                Request parts from a supplier. The Owner or Admin must approve it before ordering.
+                Request parts from a supplier. The Branch Manager must approve it before ordering.
             </p>
         </div>
     </header>
@@ -203,7 +203,7 @@
                             @(isSaving ? "Submitting..." : "Submit request")
                         </button>
                     </div>
-                    <p class="pon-help">After submitting, the request waits for Owner/Admin approval.</p>
+                    <p class="pon-help">After submitting, the request waits for Branch Manager approval.</p>
                 </section>
             </aside>
         </div>

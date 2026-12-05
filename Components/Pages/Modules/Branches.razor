@@ -1,0 +1,206 @@
+@page "/branches"
+@attribute [Authorize(Policy = Permissions.BranchesView)]
+@using AutoServe.Entities.Branch
+@using AutoServe.Services.Branches
+@inject IBranchService BranchService
+@inject ICurrentUser CurrentUser
+
+<div class="br-page">
+    <header class="br-header">
+        <div>
+            <h1 class="br-title">Branches</h1>
+            <p class="br-subtitle">
+                Manage shop locations and each branch's stock adjustment approval threshold.
+            </p>
+        </div>
+
+        @if (canCreate)
+        {
+            <a class="br-btn br-btn-primary" href="/branches/new">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                     fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                     stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" />
+                </svg>
+                Add branch
+            </a>
+        }
+    </header>
+
+    <div class="br-stats">
+        <section class="br-stat">
+            <span class="br-stat-label">Total branches</span>
+            <strong class="br-stat-value">@branches.Count</strong>
+        </section>
+        <section class="br-stat">
+            <span class="br-stat-label">Active</span>
+            <strong class="br-stat-value">@branches.Count(b => b.Status == BranchStatus.Active)</strong>
+        </section>
+        <section class="br-stat">
+            <span class="br-stat-label">Inactive</span>
+            <strong class="br-stat-value">@branches.Count(b => b.Status == BranchStatus.Inactive)</strong>
+        </section>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="br-alert br-alert-error" role="alert">@errorMessage</div>
+    }
+
+    <section class="br-card">
+        <div class="br-filters">
+            <div class="br-filter br-filter-search">
+                <label class="br-label" for="branchSearch">Search</label>
+                <div class="br-search">
+                    <svg class="br-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5" />
+                        <path d="M15.8 15.8 21 21" />
+                    </svg>
+                    <input id="branchSearch" class="br-input br-search-input" type="search"
+                           placeholder="Branch code, name or address"
+                           @bind="search" @bind:event="oninput" @bind:after="LoadAsync" />
+                </div>
+            </div>
+
+            <div class="br-filter">
+                <label class="br-label" for="branchStatus">Status</label>
+                <select id="branchStatus" class="br-input br-select"
+                        @bind="statusFilter" @bind:after="LoadAsync">
+                    <option value="">All</option>
+                    <option value="@BranchStatus.Active">Active</option>
+                    <option value="@BranchStatus.Inactive">Inactive</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="br-table-scroll">
+            <table class="br-table">
+                <thead>
+                    <tr>
+                        <th>Code</th>
+                        <th>Branch</th>
+                        <th>Contact</th>
+                        <th class="br-num-col">Adjustment threshold</th>
+                        <th class="br-num-col">Staff</th>
+                        <th class="br-num-col">Open ROs</th>
+                        <th>Status</th>
+                        @if (canEdit)
+                        {
+                            <th class="br-actions-col"></th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (isLoading)
+                    {
+                        <tr>
+                            <td colspan="@(canEdit ? 8 : 7)" class="br-empty" role="status">
+                                <span class="br-loading">
+                                    <span class="br-spinner" aria-hidden="true"></span>
+                                    <span>Loading branches...</span>
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                    else if (branches.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="@(canEdit ? 8 : 7)" class="br-empty">
+                                @(string.IsNullOrWhiteSpace(search) && string.IsNullOrEmpty(statusFilter)
+                                    ? "No branches yet. Use Add branch to create the first one."
+                                    : "No branches match your filters.")
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var branch in branches)
+                        {
+                            <tr>
+                                <td>
+                                    <span class="br-code">@branch.BranchCode</span>
+                                </td>
+                                <td class="br-branch">
+                                    @if (canEdit)
+                                    {
+                                        <a class="br-name" href="@($"/branches/{branch.Id}/edit")">@branch.Name</a>
+                                    }
+                                    else
+                                    {
+                                        <strong class="br-name-text">@branch.Name</strong>
+                                    }
+                                    <span class="br-address">@branch.Address</span>
+                                </td>
+                                <td class="br-contact">
+                                    @(string.IsNullOrWhiteSpace(branch.ContactNumber) ? "—" : branch.ContactNumber)
+                                </td>
+                                <td class="br-num br-threshold">@Peso(branch.StockAdjustmentThreshold)</td>
+                                <td class="br-num">@branch.UserCount</td>
+                                <td class="br-num">@branch.OpenRepairOrders</td>
+                                <td>
+                                    <span class="br-status br-status-@branch.Status.ToString().ToLowerInvariant()">
+                                        @branch.Status
+                                    </span>
+                                </td>
+                                @if (canEdit)
+                                {
+                                    <td class="br-row-actions">
+                                        <a class="br-btn br-btn-secondary br-btn-sm"
+                                           href="@($"/branches/{branch.Id}/edit")">Edit</a>
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="br-footer">
+            <span class="br-showing">
+                Showing @branches.Count @(branches.Count == 1 ? "branch" : "branches")
+            </span>
+        </div>
+    </section>
+</div>
+
+@code {
+    private IReadOnlyList<BranchListRow> branches = Array.Empty<BranchListRow>();
+    private string search = string.Empty;
+    private string statusFilter = string.Empty;
+    private bool isLoading = true;
+    private string? errorMessage;
+    private bool canCreate;
+    private bool canEdit;
+
+    protected override async Task OnInitializedAsync()
+    {
+        canCreate = CurrentUser.HasPermission(Permissions.BranchesCreate);
+        canEdit = CurrentUser.HasPermission(Permissions.BranchesEdit);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            BranchStatus? parsedStatus = Enum.TryParse<BranchStatus>(statusFilter, out var s) ? s : null;
+            branches = await BranchService.GetBranchesAsync(search, parsedStatus);
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static string Peso(decimal value) => $"\u20B1{value:N2}";
+}

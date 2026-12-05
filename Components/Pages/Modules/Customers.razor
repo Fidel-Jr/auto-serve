@@ -3,6 +3,7 @@
 @attribute [Authorize(Policy = Permissions.CustomersView)]
 @using System.Net.Mail
 @using AutoServe.Entities.Customer
+@using AutoServe.Services.Auth
 @using AutoServe.Services.Customers
 @inject ICustomerService CustomerService
 @inject AuthenticationStateProvider AuthStateProvider
@@ -229,6 +230,26 @@
                         </span>
                     </label>
                 </div>
+
+                @if (isCompany && companyAccount && canManageAccount)
+                {
+                    <div class="ac-account-options">
+                        <div class="ac-field">
+                            <label class="ac-label" for="paymentTermsDays">Payment terms (days)</label>
+                            <input id="paymentTermsDays" class="ac-input" type="number" min="0" max="365"
+                                   @bind="paymentTermsDays" />
+                            <p class="ac-help">Invoice due date = invoice date + this many days.</p>
+                        </div>
+
+                        <div class="ac-field">
+                            <label class="ac-label" for="allowAccount">Allow on-account billing</label>
+                            <input id="allowAccount" type="checkbox" @bind="allowAccount" />
+                        </div>
+                            <input id="creditLimit" class="ac-input" type="number" min="0" step="0.01"
+                                   @bind="creditLimit" />
+                            <p class="ac-help">Leave blank for no limit. Cashier will be warned if new invoice would exceed this.</p>
+                        </div>
+                }
             </section>
 
             <section class="ac-card">
@@ -292,6 +313,21 @@
                         <dt>Payment terms</dt>
                         <dd>@(companyAccount ? "Company account" : "Pays after service")</dd>
                     </div>
+                    @if (isCompany && companyAccount)
+                    {
+                        <div class="ac-summary-row">
+                            <dt>Allow on-account billing</dt>
+                            <dd>@(allowAccount ? "Yes" : "No")</dd>
+                        </div>
+                        <div class="ac-summary-row">
+                            <dt>Payment terms (days)</dt>
+                            <dd>@paymentTermsDays</dd>
+                        </div>
+                        <div class="ac-summary-row">
+                            <dt>Credit limit</dt>
+                            <dd>@(creditLimit.HasValue ? Peso(creditLimit.Value) : "—")</dd>
+                        </div>
+                    }
                     <div class="ac-summary-row">
                         <dt>Recorded by</dt>
                         <dd>
@@ -343,12 +379,19 @@
     private bool isCompany;
     private bool paysAfterService = true;
     private bool companyAccount;
+    private bool canManageAccount;
     private string fullName = string.Empty;
     private string contactNumber = string.Empty;
     private string email = string.Empty;
     private string address = string.Empty;
     private string note = string.Empty;
     private CustomerStatus status = CustomerStatus.Active;
+
+    // Company account fields
+    private bool allowAccount = false;
+    private int paymentTermsDays = 15;
+    private decimal? creditLimit = null;
+
     private readonly List<ContactPerson> contacts = new() { new ContactPerson() };
     private int primaryContactIndex;
 
@@ -365,6 +408,7 @@
     {
         var authState = await AuthStateProvider.GetAuthenticationStateAsync();
         _ = int.TryParse(authState.User.FindFirst("branch_id")?.Value, out branchId);
+        canManageAccount = authState.User.HasClaim(PermissionClaims.Type, Permissions.CompanyAccountsManage);
 
         var requiredPermission = IsEdit ? Permissions.CustomersEdit : Permissions.CustomersCreate;
 
@@ -409,6 +453,9 @@
             address = customer.Address;
             note = customer.Note;
             status = customer.Status;
+            allowAccount = customer.AllowAccount;
+            paymentTermsDays = customer.PaymentTermsDays;
+            creditLimit = customer.CreditLimit;
 
             contacts.Clear();
 
@@ -536,45 +583,53 @@
         await RefreshPreviewAsync();
     }
 
-    private async Task SaveAsync()
-    {
-        if (isSaving)
+private async Task SaveAsync()
         {
-            return;
-        }
-
-        errorMessage = null;
-        successMessage = null;
-        errors = Validate();
-
-        if (errors.Count > 0)
-        {
-            return;
-        }
-
-        if (!IsEdit && branchId <= 0)
-        {
-            errorMessage = "Cannot determine your branch. Sign in again and retry.";
-            return;
-        }
-
-        isSaving = true;
-
-        try
-        {
-            var customer = new Customer
+            if (isSaving)
             {
-                CustomerType = isCompany ? CustomerType.Company : CustomerType.Individual,
-                Name = fullName.Trim(),
-                ContactNumber = contactNumber.Trim(),
-                Email = Clean(email),
-                Address = Clean(address),
-                PaymentTerm = isCompany && companyAccount
-                    ? PaymentTerms.CompanyAccount
-                    : PaymentTerms.PaysAfterService,
-                Note = Clean(note),
-                Status = status
-            };
+                return;
+            }
+
+            errorMessage = null;
+            successMessage = null;
+            errors = Validate();
+
+            if (errors.Count > 0)
+            {
+                return;
+            }
+
+            if (!IsEdit && branchId <= 0)
+            {
+                errorMessage = "Cannot determine your branch. Sign in again and retry.";
+                return;
+            }
+
+            // Account fields (enable, terms, credit limit) are only editable with CompanyAccounts.Manage;
+            // the service enforces this, so non-managers simply submit the loaded (unchanged) values.
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            canManageAccount = authState.User.HasClaim(PermissionClaims.Type, Permissions.CompanyAccountsManage);
+
+            isSaving = true;
+
+            try
+            {
+                var customer = new Customer
+                {
+                    CustomerType = isCompany ? CustomerType.Company : CustomerType.Individual,
+                    Name = fullName.Trim(),
+                    ContactNumber = contactNumber.Trim(),
+                    Email = Clean(email),
+                    Address = Clean(address),
+                    PaymentTerm = isCompany && companyAccount
+                        ? PaymentTerms.CompanyAccount
+                        : PaymentTerms.PaysAfterService,
+                    Note = Clean(note),
+                    Status = status,
+                    AllowAccount = isCompany && companyAccount && allowAccount,
+                    PaymentTermsDays = paymentTermsDays,
+                    CreditLimit = creditLimit
+                };
 
             var contactEntities = BuildContacts();
 
@@ -676,6 +731,19 @@
             }
         }
 
+        if (isCompany && companyAccount && allowAccount)
+        {
+            if (paymentTermsDays < 0)
+            {
+                results.Add("Payment terms (days) cannot be negative.");
+            }
+
+            if (creditLimit.HasValue && creditLimit.Value < 0)
+            {
+                results.Add("Credit limit cannot be negative.");
+            }
+        }
+
         return results;
     }
 
@@ -695,12 +763,17 @@
         address = string.Empty;
         note = string.Empty;
         status = CustomerStatus.Active;
+        allowAccount = false;
+        paymentTermsDays = 15;
+        creditLimit = null;
         contacts.Clear();
         contacts.Add(new ContactPerson());
         primaryContactIndex = 0;
         errors = Array.Empty<string>();
         errorMessage = null;
     }
+
+    private static string Peso(decimal value) => $"\u20B1{value:N2}";
 
     private static string BranchSuffix(ClaimsPrincipal user)
     {

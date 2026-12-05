@@ -106,7 +106,7 @@ public sealed class StockServiceTests
         var result = await service.PostAsync(new StockMovementRequest(
             seed.Branch.Id,
             part.Id,
-            MovementType.StockIn,
+            MovementType.Damage,
             60));
 
         Assert.True(result.RequiresApproval);
@@ -120,13 +120,135 @@ public sealed class StockServiceTests
         Assert.Equal(ApprovalRequestStatus.Pending, approval.Status);
         Assert.Equal(6000m, approval.Amount);
         Assert.Equal(part.Id, approval.PartId);
-        Assert.Equal((int)MovementType.StockIn, approval.MovementType);
-        Assert.Equal(60, approval.QuantityChange);
+        Assert.Equal((int)MovementType.Damage, approval.MovementType);
+        Assert.Equal(-60, approval.QuantityChange);
         Assert.Equal(seed.User.Id, approval.RequestedBy);
     }
 
     [Fact]
     public async Task AtThreshold_PostsImmediately()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        await using var db = database.CreateContext();
+        var (seed, part, service) = await CreateAsync(database, db, quantityOnHand: 100);
+
+        var result = await service.PostAsync(new StockMovementRequest(
+            seed.Branch.Id,
+            part.Id,
+            MovementType.Damage,
+            50,
+            Reason: "Damaged in transit"));
+
+        Assert.False(result.RequiresApproval);
+        Assert.NotNull(result.Movement);
+        Assert.Empty(await db.ApprovalRequests.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Approval_PostsWithApprovedBy_AndNonManagerRequesterCannotApproveOwnRequest()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        await using var db = database.CreateContext();
+        var (seed, part, service) = await CreateAsync(database, db, quantityOnHand: 100);
+
+        var pending = await service.PostAsync(new StockMovementRequest(
+            seed.Branch.Id,
+            part.Id,
+            MovementType.Damage,
+            60));
+
+        var approvalRequestId = pending.ApprovalRequestId
+            ?? throw new InvalidOperationException("Expected a pending approval request.");
+
+        var selfApproval = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            service.ApproveAsync(approvalRequestId));
+        Assert.Contains("Only a Branch Manager", selfApproval.Message);
+
+        var approver = await AddApproverAsync(db, seed);
+        var approverService = new StockService(
+            database.CreateFactory(),
+            new FakeCurrentUser
+            {
+                UserId = approver.Id,
+                BranchId = seed.Branch.Id,
+                RoleName = RoleNames.BranchManager
+            });
+
+        var movement = await approverService.ApproveAsync(approvalRequestId, "Checked");
+
+        Assert.Equal(-60, movement.QuantityChange);
+        Assert.Equal(40, movement.QuantityAfter);
+        Assert.Equal(seed.User.Id, movement.PerformedBy);
+        Assert.Equal(approver.Id, movement.ApprovedBy);
+
+        Assert.Equal(40, (await db.PartStocks.AsNoTracking().SingleAsync()).QuantityOnHand);
+
+        var approval = await db.ApprovalRequests.AsNoTracking().SingleAsync();
+        Assert.Equal(ApprovalRequestStatus.Approved, approval.Status);
+        Assert.Equal(approver.Id, approval.DecidedBy);
+        Assert.Equal("Checked", approval.DecisionRemarks);
+        Assert.False(approval.IsSelfApproved);
+    }
+
+    [Fact]
+    public async Task Approval_BranchManagerMaySelfApproveOwnRequest()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        await using var db = database.CreateContext();
+        var (seed, part, _) = await CreateAsync(database, db, quantityOnHand: 100);
+
+        var managerService = new StockService(
+            database.CreateFactory(),
+            new FakeCurrentUser
+            {
+                UserId = seed.User.Id,
+                BranchId = seed.Branch.Id,
+                RoleName = RoleNames.BranchManager
+            });
+
+        var pending = await managerService.PostAsync(new StockMovementRequest(
+            seed.Branch.Id,
+            part.Id,
+            MovementType.Damage,
+            60));
+
+        var approvalRequestId = pending.ApprovalRequestId
+            ?? throw new InvalidOperationException("Expected a pending approval request.");
+
+        var movement = await managerService.ApproveAsync(approvalRequestId);
+
+        Assert.Equal(-60, movement.QuantityChange);
+        Assert.Equal(seed.User.Id, movement.ApprovedBy);
+
+        var approval = await db.ApprovalRequests.AsNoTracking().SingleAsync();
+        Assert.Equal(ApprovalRequestStatus.Approved, approval.Status);
+        Assert.True(approval.IsSelfApproved);
+    }
+
+    [Fact]
+    public async Task IssueOverThreshold_PostsImmediatelyWithoutApproval()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        await using var db = database.CreateContext();
+        var (seed, part, service) = await CreateAsync(database, db, quantityOnHand: 1000);
+
+        var result = await service.PostAsync(new StockMovementRequest(
+            seed.Branch.Id,
+            part.Id,
+            MovementType.Issue,
+            60,
+            StockReferenceType.RepairOrderPart,
+            42));
+
+        Assert.False(result.RequiresApproval);
+        Assert.NotNull(result.Movement);
+        Assert.Equal(-60, result.Movement!.QuantityChange);
+        Assert.Equal(940, result.Movement.QuantityAfter);
+        Assert.Empty(await db.ApprovalRequests.ToListAsync());
+    }
+
+    [Fact]
+    public async Task StockInOverThreshold_PostsImmediatelyWithoutApproval()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         await using var db = database.CreateContext();
@@ -136,56 +258,62 @@ public sealed class StockServiceTests
             seed.Branch.Id,
             part.Id,
             MovementType.StockIn,
-            50));
+            60));
 
         Assert.False(result.RequiresApproval);
         Assert.NotNull(result.Movement);
+        Assert.Equal(60, result.Movement!.QuantityChange);
+        Assert.Equal(70, result.Movement.QuantityAfter);
         Assert.Empty(await db.ApprovalRequests.ToListAsync());
     }
 
     [Fact]
-    public async Task Approval_PostsWithApprovedBy_AndRequesterCannotApproveOwnRequest()
+    public async Task ReturnOverThreshold_PostsImmediatelyWithoutApproval()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         await using var db = database.CreateContext();
         var (seed, part, service) = await CreateAsync(database, db);
 
-        var pending = await service.PostAsync(new StockMovementRequest(
+        var result = await service.PostAsync(new StockMovementRequest(
             seed.Branch.Id,
             part.Id,
-            MovementType.StockIn,
-            60));
+            MovementType.Return,
+            60,
+            StockReferenceType.RepairOrderPart,
+            42));
 
-        var approvalRequestId = pending.ApprovalRequestId
-            ?? throw new InvalidOperationException("Expected a pending approval request.");
+        Assert.False(result.RequiresApproval);
+        Assert.NotNull(result.Movement);
+        Assert.Equal(60, result.Movement!.QuantityChange);
+        Assert.Equal(70, result.Movement.QuantityAfter);
+        Assert.Empty(await db.ApprovalRequests.ToListAsync());
+    }
 
-        var selfApproval = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-            service.ApproveAsync(approvalRequestId));
-        Assert.Contains("cannot approve your own", selfApproval.Message);
+    [Fact]
+    public async Task AdjustmentOverThreshold_CreatesPendingApproval()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        await using var db = database.CreateContext();
+        var (seed, part, service) = await CreateAsync(database, db);
 
-        var approver = await AddApproverAsync(db, seed);
-        var approverService = new StockService(
-            database.CreateFactory(),
-            new FakeCurrentUser
-            {
-                UserId = approver.Id,
-                BranchId = seed.Branch.Id,
-                RoleName = RoleNames.Administrator
-            });
+        var result = await service.PostAsync(new StockMovementRequest(
+            seed.Branch.Id,
+            part.Id,
+            MovementType.Adjustment,
+            -60,
+            Reason: "Inventory correction"));
 
-        var movement = await approverService.ApproveAsync(approvalRequestId, "Checked");
-
-        Assert.Equal(60, movement.QuantityChange);
-        Assert.Equal(70, movement.QuantityAfter);
-        Assert.Equal(seed.User.Id, movement.PerformedBy);
-        Assert.Equal(approver.Id, movement.ApprovedBy);
-
-        Assert.Equal(70, (await db.PartStocks.AsNoTracking().SingleAsync()).QuantityOnHand);
+        Assert.True(result.RequiresApproval);
+        Assert.Null(result.Movement);
+        Assert.NotNull(result.ApprovalRequestId);
+        Assert.Empty(await db.StockMovements.ToListAsync());
 
         var approval = await db.ApprovalRequests.AsNoTracking().SingleAsync();
-        Assert.Equal(ApprovalRequestStatus.Approved, approval.Status);
-        Assert.Equal(approver.Id, approval.DecidedBy);
-        Assert.Equal("Checked", approval.DecisionRemarks);
+        Assert.Equal(ApprovalRequestTypes.StockAdjustment, approval.RequestType);
+        Assert.Equal(ApprovalRequestStatus.Pending, approval.Status);
+        Assert.Equal(6000m, approval.Amount);
+        Assert.Equal((int)MovementType.Adjustment, approval.MovementType);
+        Assert.Equal(-60, approval.QuantityChange);
     }
 
     [Fact]

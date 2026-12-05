@@ -123,6 +123,21 @@
                         }
                     </select>
                 </div>
+
+                @if (context.CanSelectBranch)
+                {
+                    <div class="ls-field">
+                        <label class="ls-label" for="lowStockBranch">Branch</label>
+                        <select id="lowStockBranch" class="ls-input ls-select"
+                                value="@branchId" @onchange="OnBranchChanged">
+                            <option value="0">All branches</option>
+                            @foreach (var branch in context.Branches ?? Array.Empty<LowStockBranchOption>())
+                            {
+                                <option value="@branch.Id">@branch.Name (@branch.BranchCode)</option>
+                            }
+                        </select>
+                    </div>
+                }
             </div>
 
             @if (groups.Count == 0)
@@ -262,6 +277,7 @@
     private string? errorMessage;
     private string search = string.Empty;
     private int categoryId;
+    private int branchId;
     private LowStockStatusFilter status = LowStockStatusFilter.All;
     private int page = 1;
     private int totalCount;
@@ -302,7 +318,8 @@
             categoryId > 0 ? categoryId : null,
             status,
             page,
-            PageSize));
+            PageSize,
+            branchId > 0 ? branchId : null));
 
         groups = result.Groups;
         summary = result.Summary;
@@ -350,6 +367,13 @@
     private async Task OnCategoryChanged(ChangeEventArgs change)
     {
         categoryId = int.TryParse(change.Value?.ToString(), out var value) ? value : 0;
+        page = 1;
+        await ReloadAsync();
+    }
+
+    private async Task OnBranchChanged(ChangeEventArgs change)
+    {
+        branchId = int.TryParse(change.Value?.ToString(), out var value) ? value : 0;
         page = 1;
         await ReloadAsync();
     }

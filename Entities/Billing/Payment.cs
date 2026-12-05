@@ -11,6 +11,8 @@ public class Payment
     public decimal Amount { get; set; }
     public int PaymentMethod { get; set; }
     public string? ReferenceNumber { get; set; }
+    public decimal? AmountTendered { get; set; }
+    public decimal? ChangeGiven { get; set; }
     public string? PaidBy { get; set; }
     public int ReceivedBy { get; set; }
     public User? ReceivedByUser { get; set; }

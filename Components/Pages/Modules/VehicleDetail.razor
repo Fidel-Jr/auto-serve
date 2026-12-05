@@ -4,6 +4,7 @@
 @using AutoServe.Entities.Vehicle
 @using AutoServe.Services.Vehicles
 @inject IVehicleService VehicleService
+@inject ICurrentUser CurrentUser
 
 <div class="vd-vehicle">
     <nav class="vd-breadcrumb" aria-label="Breadcrumb">
@@ -44,7 +45,10 @@
 
             <div class="vd-header-actions">
                 <a class="vd-btn vd-btn-secondary" href="/vehicles">Back to list</a>
-                <a class="vd-btn vd-btn-primary" href="@($"/vehicles/{vehicle.Id}/edit")">Edit vehicle</a>
+                @if (CurrentUser.HasPermission(Permissions.VehiclesEdit))
+                {
+                    <a class="vd-btn vd-btn-primary" href="@($"/vehicles/{vehicle.Id}/edit")">Edit vehicle</a>
+                }
             </div>
         </header>
 
@@ -186,7 +190,10 @@
                 <section class="vd-next">
                     <h2 class="vd-next-title">Quick actions</h2>
                     <div class="vd-quick">
-                        <a class="vd-btn vd-btn-secondary" href="@($"/vehicles/{vehicle.Id}/edit")">Edit vehicle</a>
+                        @if (CurrentUser.HasPermission(Permissions.VehiclesEdit))
+                        {
+                            <a class="vd-btn vd-btn-secondary" href="@($"/vehicles/{vehicle.Id}/edit")">Edit vehicle</a>
+                        }
                         <a class="vd-btn vd-btn-secondary" href="/vehicles">Back to vehicles</a>
                     </div>
                 </section>

@@ -1,0 +1,233 @@
+.bf-page {
+    max-width: 1200px;
+}
+
+.bf-breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin-bottom: 0.75rem;
+    font-size: 0.86rem;
+    color: #5b6b7c;
+}
+
+.bf-breadcrumb a {
+    color: var(--as-navy, #0d2b45);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.bf-breadcrumb a:hover {
+    color: var(--as-orange, #d9550f);
+    text-decoration: underline;
+}
+
+.bf-title {
+    margin: 0 0 0.35rem;
+    font-size: clamp(1.6rem, 2vw, 2rem);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--as-navy, #0d2b45);
+}
+
+.bf-subtitle {
+    margin: 0 0 1.4rem;
+    font-size: 0.95rem;
+    color: #5b6b7c;
+}
+
+.bf-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 1.25rem;
+    align-items: start;
+}
+
+.bf-main {
+    display: flex;
+    flex-direction: column;
+    gap: 1.15rem;
+}
+
+.bf-card {
+    padding: 1.35rem 1.45rem;
+    border: 1px solid var(--as-border, #e3e8ef);
+    border-radius: 12px;
+    background-color: #fff;
+    box-shadow: 0 1px 2px rgba(16, 42, 67, 0.04);
+}
+
+.bf-card-title {
+    margin: 0 0 1.1rem;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--as-navy, #0d2b45);
+}
+
+.bf-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.bf-field {
+    margin-bottom: 1rem;
+}
+
+.bf-field:last-child {
+    margin-bottom: 0;
+}
+
+.bf-label {
+    display: block;
+    margin-bottom: 0.38rem;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: #334e68;
+}
+
+.bf-required {
+    color: var(--as-orange, #d9550f);
+}
+
+.bf-input {
+    width: 100%;
+    min-height: 2.7rem;
+    padding: 0.55rem 0.8rem;
+    border: 1px solid #d5dbe3;
+    border-radius: 8px;
+    background-color: #fff;
+    font-family: inherit;
+    font-size: 0.93rem;
+    color: #102a43;
+}
+
+.bf-input:focus {
+    outline: none;
+    border-color: var(--as-navy, #0d2b45);
+    box-shadow: 0 0 0 3px rgba(13, 43, 69, 0.08);
+}
+
+.bf-input-readonly {
+    background-color: #f4f6f9;
+    color: #5b6b7c;
+}
+
+.bf-textarea {
+    min-height: 5.2rem;
+    resize: vertical;
+}
+
+.bf-help {
+    margin: 0.35rem 0 0;
+    font-size: 0.8rem;
+    color: #627d98;
+}
+
+.bf-alert {
+    padding: 0.85rem 1rem;
+    border-radius: 10px;
+    font-size: 0.92rem;
+}
+
+.bf-alert-danger {
+    border: 1px solid #f1b8b3;
+    background-color: #fdf2f1;
+    color: #9c2b23;
+}
+
+.bf-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.75rem;
+}
+
+.bf-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.75rem;
+    padding: 0 1.25rem;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 0.92rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.bf-btn-primary {
+    border-color: var(--as-orange, #d9550f);
+    background-color: var(--as-orange, #d9550f);
+    color: #fff;
+}
+
+.bf-btn-primary:hover:not(:disabled) {
+    background-color: #bf4a0d;
+    border-color: #bf4a0d;
+}
+
+.bf-btn-primary:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+
+.bf-btn-secondary {
+    border-color: #d5dbe3;
+    background-color: #fff;
+    color: #243b53;
+}
+
+.bf-btn-secondary:hover {
+    background-color: #f7f9fc;
+    border-color: #b8c4d1;
+    color: #243b53;
+}
+
+.bf-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    margin: 0;
+}
+
+.bf-summary-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-bottom: 0.7rem;
+    border-bottom: 1px solid #eef2f6;
+    font-size: 0.9rem;
+}
+
+.bf-summary-row:last-child {
+    padding-bottom: 0;
+    border-bottom: 0;
+}
+
+.bf-summary-row dt {
+    color: #5b6b7c;
+    font-weight: 500;
+}
+
+.bf-summary-row dd {
+    margin: 0;
+    font-weight: 700;
+    color: var(--as-navy, #0d2b45);
+    text-align: right;
+}
+
+.bf-loading {
+    color: #5b6b7c;
+}
+
+@media (max-width: 900px) {
+    .bf-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .bf-row {
+        grid-template-columns: 1fr;
+    }
+}

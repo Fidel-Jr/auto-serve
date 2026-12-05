@@ -1,11 +1,493 @@
 @page "/admin/users"
 @attribute [Authorize(Policy = Permissions.UsersView)]
+@using AutoServe.Entities.Auth
+@using AutoServe.Services.Auth
+@inject IUserRoleAdminService AdminService
+@inject ICurrentUser CurrentUser
 
-<ModulePlaceholder Title="Users"
-                   Description="Create and manage user accounts.">
-    <div class="d-flex flex-wrap gap-2">
-        <button type="button" class="btn btn-primary">Create user</button>
-        <button type="button" class="btn btn-outline-secondary">Edit user</button>
-        <button type="button" class="btn btn-outline-danger">Deactivate user</button>
+<div class="au-page">
+    <header class="au-header">
+        <div>
+            <h1 class="au-title">Users and roles</h1>
+            <p class="au-subtitle">
+                Manage Branch Managers, staff accounts, and role permissions.
+            </p>
+        </div>
+
+        <div class="au-header-actions">
+            @if (CurrentUser.HasPermission(Permissions.RolesView))
+            {
+                <a class="au-btn au-btn-secondary" href="/admin/roles">Manage roles</a>
+            }
+            @if (canCreate)
+            {
+                <button type="button" class="au-btn au-btn-primary" @onclick="OpenCreate">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
+                         fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 5v14M5 12h14" />
+                    </svg>
+                    Create user
+                </button>
+            }
+        </div>
+    </header>
+
+    <div class="au-stats">
+        <section class="au-stat">
+            <span class="au-stat-label">Total users</span>
+            <strong class="au-stat-value">@users.Count</strong>
+        </section>
+        <section class="au-stat">
+            <span class="au-stat-label">Active</span>
+            <strong class="au-stat-value">@users.Count(u => u.Status == UserStatus.Active)</strong>
+        </section>
+        <section class="au-stat">
+            <span class="au-stat-label">Inactive</span>
+            <strong class="au-stat-value">@users.Count(u => u.Status == UserStatus.Inactive)</strong>
+        </section>
     </div>
-</ModulePlaceholder>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="au-alert au-alert-error" role="alert">@errorMessage</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(successMessage))
+    {
+        <div class="au-alert au-alert-success" role="status">@successMessage</div>
+    }
+
+    <section class="au-card">
+        <div class="au-filters">
+            <div class="au-filter au-filter-search">
+                <label class="au-label" for="userSearch">Search</label>
+                <div class="au-search">
+                    <svg class="au-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5" />
+                        <path d="M15.8 15.8 21 21" />
+                    </svg>
+                    <input id="userSearch" class="au-input au-search-input" type="search"
+                           placeholder="Username or full name"
+                           @bind="search" @bind:event="oninput" @bind:after="LoadUsersAsync" />
+                </div>
+            </div>
+
+            @if (CurrentUser.HasPermission(Permissions.BranchesViewAll))
+            {
+                <div class="au-filter">
+                    <label class="au-label" for="userBranch">Branch</label>
+                    <select id="userBranch" class="au-input"
+                            @bind="branchFilter" @bind:after="LoadUsersAsync">
+                        <option value="">All branches</option>
+                        @foreach (var branch in context?.Branches ?? Array.Empty<AdminBranchOption>())
+                        {
+                            <option value="@branch.Id">@branch.Name (@branch.BranchCode)</option>
+                        }
+                    </select>
+                </div>
+            }
+
+            <div class="au-filter">
+                <label class="au-label" for="userRole">Role</label>
+                <select id="userRole" class="au-input"
+                        @bind="roleFilter" @bind:after="LoadUsersAsync">
+                    <option value="">All roles</option>
+                    @foreach (var role in context?.Roles ?? Array.Empty<AdminRoleOption>())
+                    {
+                        <option value="@role.Id">@role.Name</option>
+                    }
+                </select>
+            </div>
+
+            <div class="au-filter">
+                <label class="au-label" for="userStatus">Status</label>
+                <select id="userStatus" class="au-input"
+                        @bind="statusFilter" @bind:after="LoadUsersAsync">
+                    <option value="">All</option>
+                    <option value="@UserStatus.Active">Active</option>
+                    <option value="@UserStatus.Inactive">Inactive</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="au-table-scroll">
+            <table class="au-table">
+                <thead>
+                    <tr>
+                        <th>User</th>
+                        <th>Role</th>
+                        <th>Branch</th>
+                        <th>Contact</th>
+                        <th>Status</th>
+                        @if (canEdit || canResetPassword)
+                        {
+                            <th class="au-actions-col"></th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (isLoading)
+                    {
+                        <tr>
+                            <td colspan="6" class="au-empty" role="status">Loading users...</td>
+                        </tr>
+                    }
+                    else if (users.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="6" class="au-empty">No users match your filters.</td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var user in users)
+                        {
+                            <tr>
+                                <td>
+                                    <div class="au-user-cell">
+                                        <span class="au-avatar">@Initials(user.FullName)</span>
+                                        <div class="au-user-meta">
+                                            <span class="au-user-name">@user.FullName</span>
+                                            <span class="au-user-username">@user.Username</span>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td><span class="au-role-badge">@user.RoleName</span></td>
+                                <td class="au-branch">
+                                    <strong>@user.BranchCode</strong>
+                                    <span>@user.BranchName</span>
+                                </td>
+                                <td>@(string.IsNullOrWhiteSpace(user.ContactNumber) ? "—" : user.ContactNumber)</td>
+                                <td>
+                                    <span class="au-status au-status-@user.Status.ToString().ToLowerInvariant()">
+                                        @user.Status
+                                    </span>
+                                </td>
+                                @if (canEdit || canResetPassword)
+                                {
+                                    <td class="au-row-actions">
+                                        @if (canEdit)
+                                        {
+                                            <button type="button" class="au-btn au-btn-secondary au-btn-sm"
+                                                    @onclick="() => OpenEdit(user)">Edit</button>
+                                        }
+                                        @if (canResetPassword)
+                                        {
+                                            <button type="button" class="au-btn au-btn-secondary au-btn-sm"
+                                                    @onclick="() => OpenResetPassword(user)">Reset password</button>
+                                        }
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="au-footer">
+            <span>Showing @users.Count @(users.Count == 1 ? "user" : "users")</span>
+        </div>
+    </section>
+
+    @if (showUserModal)
+    {
+        <div class="au-modal-backdrop" @onclick="CloseUserModal"></div>
+        <section class="au-modal" role="dialog" aria-modal="true" aria-labelledby="userModalTitle">
+            <div class="au-modal-header">
+                <div>
+                    <h2 id="userModalTitle" class="au-modal-title">@(editingUserId is null ? "Create user" : "Edit user")</h2>
+                    <p class="au-modal-subtitle">Assign branch, role, and account status.</p>
+                </div>
+                <button type="button" class="au-modal-close" aria-label="Close" @onclick="CloseUserModal">&times;</button>
+            </div>
+
+            <div class="au-modal-body">
+                @if (!string.IsNullOrWhiteSpace(modalError))
+                {
+                    <div class="au-alert au-alert-error" role="alert">@modalError</div>
+                }
+
+                <div class="au-field">
+                    <label class="au-label" for="mUsername">Username</label>
+                    <input id="mUsername" class="au-input" maxlength="50"
+                           disabled="@(editingUserId is not null)" @bind="formUsername" />
+                </div>
+
+                @if (editingUserId is null)
+                {
+                    <div class="au-field">
+                        <label class="au-label" for="mPassword">Password</label>
+                        <input id="mPassword" class="au-input" type="password" @bind="formPassword" />
+                    </div>
+                }
+
+                <div class="au-field">
+                    <label class="au-label" for="mFullName">Full name</label>
+                    <input id="mFullName" class="au-input" maxlength="100" @bind="formFullName" />
+                </div>
+
+                <div class="au-field">
+                    <label class="au-label" for="mContact">Contact number</label>
+                    <input id="mContact" class="au-input" maxlength="20" @bind="formContact" />
+                </div>
+
+                <div class="au-field">
+                    <label class="au-label" for="mBranch">Branch</label>
+                    <select id="mBranch" class="au-input" @bind="formBranchId">
+                        @foreach (var branch in context?.Branches ?? Array.Empty<AdminBranchOption>())
+                        {
+                            <option value="@branch.Id">@branch.Name (@branch.BranchCode)</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="au-field">
+                    <label class="au-label" for="mRole">Role</label>
+                    <select id="mRole" class="au-input" @bind="formRoleId">
+                        @foreach (var role in context?.Roles ?? Array.Empty<AdminRoleOption>())
+                        {
+                            <option value="@role.Id">@role.Name</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="au-field">
+                    <label class="au-label" for="mStatus">Status</label>
+                    <select id="mStatus" class="au-input" @bind="formStatus">
+                        <option value="@UserStatus.Active">Active</option>
+                        <option value="@UserStatus.Inactive">Inactive</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="au-modal-actions">
+                <button type="button" class="au-btn au-btn-secondary" disabled="@isSaving" @onclick="CloseUserModal">Cancel</button>
+                <button type="button" class="au-btn au-btn-primary" disabled="@isSaving" @onclick="SaveUserAsync">
+                    @(isSaving ? "Saving..." : "Save user")
+                </button>
+            </div>
+        </section>
+    }
+
+    @if (resetUser is not null)
+    {
+        <div class="au-modal-backdrop" @onclick="CloseResetModal"></div>
+        <section class="au-modal au-modal-sm" role="dialog" aria-modal="true" aria-labelledby="resetModalTitle">
+            <div class="au-modal-header">
+                <div>
+                    <h2 id="resetModalTitle" class="au-modal-title">Reset password</h2>
+                    <p class="au-modal-subtitle">@resetUser.FullName (@resetUser.Username)</p>
+                </div>
+                <button type="button" class="au-modal-close" aria-label="Close" @onclick="CloseResetModal">&times;</button>
+            </div>
+
+            <div class="au-modal-body">
+                @if (!string.IsNullOrWhiteSpace(modalError))
+                {
+                    <div class="au-alert au-alert-error" role="alert">@modalError</div>
+                }
+
+                <div class="au-field">
+                    <label class="au-label" for="mNewPassword">New password</label>
+                    <input id="mNewPassword" class="au-input" type="password" @bind="newPassword" />
+                </div>
+            </div>
+
+            <div class="au-modal-actions">
+                <button type="button" class="au-btn au-btn-secondary" disabled="@isSaving" @onclick="CloseResetModal">Cancel</button>
+                <button type="button" class="au-btn au-btn-primary" disabled="@isSaving" @onclick="SaveResetPasswordAsync">
+                    @(isSaving ? "Saving..." : "Reset password")
+                </button>
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    private AdminUsersContext? context;
+    private IReadOnlyList<AdminUserRow> users = Array.Empty<AdminUserRow>();
+    private string search = string.Empty;
+    private string branchFilter = string.Empty;
+    private string roleFilter = string.Empty;
+    private string statusFilter = string.Empty;
+    private bool isLoading = true;
+    private string? errorMessage;
+    private string? successMessage;
+    private bool canCreate;
+    private bool canEdit;
+    private bool canResetPassword;
+
+    private bool showUserModal;
+    private int? editingUserId;
+    private string formUsername = string.Empty;
+    private string formPassword = string.Empty;
+    private string formFullName = string.Empty;
+    private string formContact = string.Empty;
+    private int formBranchId;
+    private int formRoleId;
+    private UserStatus formStatus = UserStatus.Active;
+
+    private AdminUserRow? resetUser;
+    private string newPassword = string.Empty;
+    private bool isSaving;
+    private string? modalError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        canCreate = CurrentUser.HasPermission(Permissions.UsersCreate);
+        canEdit = CurrentUser.HasPermission(Permissions.UsersEdit);
+        canResetPassword = CurrentUser.HasPermission(Permissions.UsersResetPassword);
+
+        try
+        {
+            context = await AdminService.GetUsersContextAsync();
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+
+        await LoadUsersAsync();
+    }
+
+    private async Task LoadUsersAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            int? bId = int.TryParse(branchFilter, out var b) ? b : null;
+            int? rId = int.TryParse(roleFilter, out var r) ? r : null;
+            UserStatus? st = Enum.TryParse<UserStatus>(statusFilter, out var s) ? s : null;
+            users = await AdminService.GetUsersAsync(bId, rId, st, search);
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OpenCreate()
+    {
+        editingUserId = null;
+        formUsername = string.Empty;
+        formPassword = string.Empty;
+        formFullName = string.Empty;
+        formContact = string.Empty;
+        formBranchId = context?.Branches.FirstOrDefault()?.Id ?? 0;
+        formRoleId = context?.Roles.FirstOrDefault()?.Id ?? 0;
+        formStatus = UserStatus.Active;
+        modalError = null;
+        showUserModal = true;
+    }
+
+    private void OpenEdit(AdminUserRow user)
+    {
+        editingUserId = user.Id;
+        formUsername = user.Username;
+        formPassword = string.Empty;
+        formFullName = user.FullName;
+        formContact = user.ContactNumber ?? string.Empty;
+        formBranchId = user.BranchId;
+        formRoleId = user.RoleId;
+        formStatus = user.Status;
+        modalError = null;
+        showUserModal = true;
+    }
+
+    private void CloseUserModal()
+    {
+        if (!isSaving) showUserModal = false;
+    }
+
+    private async Task SaveUserAsync()
+    {
+        if (isSaving) return;
+        isSaving = true;
+        modalError = null;
+        successMessage = null;
+
+        try
+        {
+            if (editingUserId is null)
+            {
+                await AdminService.CreateUserAsync(new CreateAdminUserRequest(
+                    formUsername, formPassword, formFullName, formContact, formBranchId, formRoleId, formStatus));
+                successMessage = $"User {formUsername} created.";
+            }
+            else
+            {
+                await AdminService.UpdateUserAsync(new UpdateAdminUserRequest(
+                    editingUserId.Value, formFullName, formContact, formBranchId, formRoleId, formStatus));
+                successMessage = $"User {formUsername} updated.";
+            }
+
+            showUserModal = false;
+            await LoadUsersAsync();
+        }
+        catch (Exception exception)
+        {
+            modalError = exception.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void OpenResetPassword(AdminUserRow user)
+    {
+        resetUser = user;
+        newPassword = string.Empty;
+        modalError = null;
+    }
+
+    private void CloseResetModal()
+    {
+        if (!isSaving) resetUser = null;
+    }
+
+    private async Task SaveResetPasswordAsync()
+    {
+        if (resetUser is null || isSaving) return;
+        isSaving = true;
+        modalError = null;
+        successMessage = null;
+
+        try
+        {
+            await AdminService.ResetPasswordAsync(resetUser.Id, newPassword);
+            successMessage = $"Password reset for {resetUser.Username}.";
+            resetUser = null;
+        }
+        catch (Exception exception)
+        {
+            modalError = exception.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private static string Initials(string fullName)
+    {
+        if (string.IsNullOrWhiteSpace(fullName))
+        {
+            return "U";
+        }
+
+        var parts = fullName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 2
+            ? string.Concat(parts[0][0], parts[^1][0]).ToUpperInvariant()
+            : fullName[..Math.Min(2, fullName.Length)].ToUpperInvariant();
+    }
+}

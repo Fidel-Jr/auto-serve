@@ -75,7 +75,8 @@ public sealed record RepairOrderListFilter(
     int? Status,
     int? TechnicianId,
     int Page,
-    int PageSize);
+    int PageSize,
+    int? BranchId = null);
 
 public sealed record RepairOrderListStats(
     int Open,
@@ -85,13 +86,17 @@ public sealed record RepairOrderListStats(
 
 public sealed record RepairOrderTechnicianOption(int Id, string FullName);
 
+public sealed record RepairOrderBranchOption(int Id, string Name, string BranchCode);
+
 public sealed record RepairOrderListContext(
     string BranchName,
     string BranchCode,
     RepairOrderListStats Stats,
     IReadOnlyDictionary<int, int> StatusCounts,
     int TotalCount,
-    IReadOnlyList<RepairOrderTechnicianOption> Technicians);
+    IReadOnlyList<RepairOrderTechnicianOption> Technicians,
+    bool CanSelectBranch = false,
+    IReadOnlyList<RepairOrderBranchOption>? Branches = null);
 
 public sealed record RepairOrderListRow(
     int Id,
@@ -107,7 +112,9 @@ public sealed record RepairOrderListRow(
     int Status,
     string StatusText,
     decimal? EstimateTotal,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    string BranchName = "",
+    string BranchCode = "");
 
 public sealed record RepairOrderPage(
     IReadOnlyList<RepairOrderListRow> Items,
@@ -235,6 +242,7 @@ public interface IRepairOrderService
         CancellationToken cancellationToken = default);
 
     Task<RepairOrderListContext> GetListContextAsync(
+        int? branchId = null,
         CancellationToken cancellationToken = default);
 
     Task<RepairOrderPage> GetPageAsync(
@@ -541,27 +549,52 @@ public sealed class RepairOrderService : IRepairOrderService
     }
 
     public async Task<RepairOrderListContext> GetListContextAsync(
+        int? branchId = null,
         CancellationToken cancellationToken = default)
     {
-        var branchId = _currentUser.BranchId
-            ?? throw new InvalidOperationException("The current user has no branch assigned.");
+        var canSelectBranch = _currentUser.HasPermission(Permissions.BranchesViewAll);
+        int? scopedBranchId = canSelectBranch
+            ? (branchId is > 0 ? branchId : null)
+            : (_currentUser.BranchId
+                ?? throw new InvalidOperationException("The current user has no branch assigned."));
 
         await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-        var statusCounts = await dbContext.RepairOrders
-            .AsNoTracking()
-            .Where(order => order.BranchId == branchId)
+        var ordersQuery = dbContext.RepairOrders.AsNoTracking().AsQueryable();
+        if (scopedBranchId is int filterBranchId)
+        {
+            ordersQuery = ordersQuery.Where(order => order.BranchId == filterBranchId);
+        }
+
+        var statusCounts = await ordersQuery
             .GroupBy(order => order.Status)
             .Select(group => new { Status = group.Key, Count = group.Count() })
             .ToDictionaryAsync(row => row.Status, row => row.Count, cancellationToken);
 
-        var branch = await dbContext.Branches
-            .AsNoTracking()
-            .FirstOrDefaultAsync(item => item.Id == branchId, cancellationToken);
+        var branches = canSelectBranch
+            ? await dbContext.Branches
+                .AsNoTracking()
+                .Where(item => !item.IsDeleted)
+                .OrderBy(item => item.Name)
+                .Select(item => new RepairOrderBranchOption(item.Id, item.Name, item.BranchCode))
+                .ToListAsync(cancellationToken)
+            : Array.Empty<RepairOrderBranchOption>().ToList();
 
-        var technicians = await dbContext.Technicians
+        var selectedBranch = scopedBranchId is int id
+            ? await dbContext.Branches
+                .AsNoTracking()
+                .FirstOrDefaultAsync(item => item.Id == id, cancellationToken)
+            : null;
+
+        var techniciansQuery = dbContext.Technicians
             .AsNoTracking()
-            .Where(technician => technician.BranchId == branchId && technician.Status == TechnicianStatus.Active)
+            .Where(technician => technician.Status == TechnicianStatus.Active);
+        if (scopedBranchId is int techBranchId)
+        {
+            techniciansQuery = techniciansQuery.Where(technician => technician.BranchId == techBranchId);
+        }
+
+        var technicians = await techniciansQuery
             .OrderBy(technician => technician.FirstName)
             .ThenBy(technician => technician.LastName)
             .Select(technician => new { technician.Id, technician.FirstName, technician.LastName })
@@ -580,8 +613,8 @@ public sealed class RepairOrderService : IRepairOrderService
             CountOf((int)RepairOrderStatus.EstimateSent));
 
         return new RepairOrderListContext(
-            branch?.Name ?? "—",
-            branch?.BranchCode ?? "—",
+            selectedBranch?.Name ?? (canSelectBranch ? "All branches" : "—"),
+            selectedBranch?.BranchCode ?? (canSelectBranch ? "ALL" : "—"),
             stats,
             statusCounts,
             statusCounts.Values.Sum(),
@@ -589,7 +622,9 @@ public sealed class RepairOrderService : IRepairOrderService
                 .Select(technician => new RepairOrderTechnicianOption(
                     technician.Id,
                     $"{technician.FirstName} {technician.LastName}".Trim()))
-                .ToList());
+                .ToList(),
+            canSelectBranch,
+            branches);
     }
 
     public async Task<RepairOrderPage> GetPageAsync(
@@ -598,8 +633,11 @@ public sealed class RepairOrderService : IRepairOrderService
     {
         ArgumentNullException.ThrowIfNull(filter);
 
-        var branchId = _currentUser.BranchId
-            ?? throw new InvalidOperationException("The current user has no branch assigned.");
+        var canSelectBranch = _currentUser.HasPermission(Permissions.BranchesViewAll);
+        int? scopedBranchId = canSelectBranch
+            ? (filter.BranchId is > 0 ? filter.BranchId : null)
+            : (_currentUser.BranchId
+                ?? throw new InvalidOperationException("The current user has no branch assigned."));
 
         var page = Math.Max(1, filter.Page);
         var pageSize = Math.Clamp(filter.PageSize, 1, 100);
@@ -608,11 +646,16 @@ public sealed class RepairOrderService : IRepairOrderService
 
         var query = dbContext.RepairOrders
             .AsNoTracking()
-            .Where(order => order.BranchId == branchId)
+            .Include(order => order.Branch)
             .Include(order => order.Customer)
             .Include(order => order.Vehicle)
             .Include(order => order.Technician)
             .AsQueryable();
+
+        if (scopedBranchId is int branchId)
+        {
+            query = query.Where(order => order.BranchId == branchId);
+        }
 
         if (!string.IsNullOrWhiteSpace(filter.Search))
         {
@@ -686,7 +729,9 @@ public sealed class RepairOrderService : IRepairOrderService
                 order.Status,
                 order.Status.ToDisplayText(),
                 estimateTotal,
-                order.UpdatedAt);
+                order.UpdatedAt,
+                order.Branch?.Name ?? "—",
+                order.Branch?.BranchCode ?? "—");
         }).ToList();
 
         return new RepairOrderPage(rows, totalCount, page, pageSize);
@@ -696,24 +741,36 @@ public sealed class RepairOrderService : IRepairOrderService
         int repairOrderId,
         CancellationToken cancellationToken = default)
     {
-        var branchId = _currentUser.BranchId
-            ?? throw new InvalidOperationException("The current user has no branch assigned.");
+        var canViewAll = _currentUser.HasPermission(Permissions.BranchesViewAll);
+        var userBranchId = canViewAll
+            ? _currentUser.BranchId
+            : (_currentUser.BranchId
+                ?? throw new InvalidOperationException("The current user has no branch assigned."));
 
         await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-        var repairOrder = await dbContext.RepairOrders
+        var query = dbContext.RepairOrders
             .AsNoTracking()
             .Include(r => r.Branch)
             .Include(r => r.Customer)
             .Include(r => r.Vehicle)
             .Include(r => r.Technician)
             .Include(r => r.CreatedByUser)
-            .FirstOrDefaultAsync(r => r.Id == repairOrderId && r.BranchId == branchId, cancellationToken);
+            .Where(r => r.Id == repairOrderId);
+
+        if (!canViewAll && userBranchId is int scopedBranchId)
+        {
+            query = query.Where(r => r.BranchId == scopedBranchId);
+        }
+
+        var repairOrder = await query.FirstOrDefaultAsync(cancellationToken);
 
         if (repairOrder is null || repairOrder.Customer is null || repairOrder.Vehicle is null)
         {
             return null;
         }
+
+        var branchId = repairOrder.BranchId;
 
         var jobCard = await GetJobCardAsync(repairOrderId, cancellationToken);
         if (jobCard is null)
@@ -801,21 +858,29 @@ public sealed class RepairOrderService : IRepairOrderService
     {
         _currentUser.EnsurePermission(Permissions.RepairOrdersView);
 
-        var branchId = _currentUser.BranchId
-            ?? throw new InvalidOperationException("The current user has no branch assigned.");
+        var canViewAll = _currentUser.HasPermission(Permissions.BranchesViewAll);
+        var userBranchId = canViewAll
+            ? _currentUser.BranchId
+            : (_currentUser.BranchId
+                ?? throw new InvalidOperationException("The current user has no branch assigned."));
 
         await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-        var repairOrder = await dbContext.RepairOrders
+        var query = dbContext.RepairOrders
             .AsNoTracking()
             .Include(order => order.Branch)
             .Include(order => order.Customer)
             .Include(order => order.Vehicle)
             .Include(order => order.Technician)
             .Include(order => order.CompletedByUser)
-            .FirstOrDefaultAsync(
-                order => order.Id == repairOrderId && order.BranchId == branchId,
-                cancellationToken);
+            .Where(order => order.Id == repairOrderId);
+
+        if (!canViewAll && userBranchId is int scopedBranchId)
+        {
+            query = query.Where(order => order.BranchId == scopedBranchId);
+        }
+
+        var repairOrder = await query.FirstOrDefaultAsync(cancellationToken);
 
         if (repairOrder is null || repairOrder.Customer is null || repairOrder.Vehicle is null)
         {
@@ -1321,6 +1386,7 @@ public sealed class RepairOrderService : IRepairOrderService
         }
 
         estimate.UpdatedAt = now;
+        repairOrder.UpdatedAt = now;
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }

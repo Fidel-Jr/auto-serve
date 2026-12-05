@@ -89,18 +89,27 @@ Prerequisites:
 - [ ] Send the revision: expect the old estimate to become `Superseded`, an audit log entry for the revised send, a status history entry, and the RO to remain `Estimate Sent`.
 - [ ] Compare versions `1` and `2`: expect added/removed lines, quantity/price/status changes, and changed totals to be listed.
 
-## 10. Approvals inbox
+## 10. Branch approvals inbox
 
 - [ ] As Inventory Staff, raise a purchase request and a stock adjustment over the branch threshold: expect both to wait for approval and no stock movement yet.
-- [ ] As Branch Manager, confirm the navigation has no Approvals entry and the Estimates page still shows discount approvals.
-- [ ] As Administrator, open Approvals: expect the purchase request and the stock adjustment in one list with reference, value, reason, and requester.
-- [ ] Try to open Approvals as Branch Manager or Inventory Staff: expect the `Only the Owner or an Administrator` error and no list.
-- [ ] Approve the stock adjustment: expect the movement posted, the quantity on hand updated, and the request to leave the list.
+- [ ] As Branch Manager, open Approvals: expect only this branch's pending items with reference, value, reason, and requester, plus the Waiting/Approved/Rejected tabs.
+- [ ] As Branch Manager, open a request raised at another branch: expect it not to appear and a direct decision to fail because it is outside your branch.
+- [ ] Try to open Approvals as Administrator or Inventory Staff: expect a `Only a Branch Manager` error and no list.
+- [ ] Approve the stock adjustment: expect the movement posted, the quantity on hand updated, and the request to leave the Waiting tab.
 - [ ] Approve the purchase request: expect the order to move to Approved so Inventory Staff can place it.
 - [ ] Reject a purchase request without a reason: expect validation; with a reason, expect Rejected and the reason stored.
-- [ ] Decide a request whose requester is the same account: expect `You cannot decide your own request` and no change.
+- [ ] Raise a request as a Branch Manager, then decide it from the same account: expect success and a `Self-approved` badge on the row.
+- [ ] Raise a request as a Cashier, then decide it from the Branch Manager account: expect no self-approved badge.
 
-## 11. Start work and awaiting parts
+## 11. Owner / Admin oversight
+
+- [ ] As Administrator, open the home page: expect the read-only company dashboard with totals for all branches.
+- [ ] Confirm the Administrator cannot enter the Cash Desk, cannot edit customers/vehicles/technicians, and sees no Approvals entry.
+- [ ] Open Oversight: expect exceptions from every branch, including self-approved requests, with branch and type filters and a `Self-approved only` toggle.
+- [ ] Confirm Owner / Admin pages hide operational action buttons and only allow viewing.
+- [ ] Confirm service, part, supplier, and category catalogs remain available to the Administrator.
+
+## 12. Start work and awaiting parts
 
 - [ ] Open an `Approved` repair order with at least one approved part line: expect `Start work` and `Mark awaiting parts` actions.
 - [ ] Start work: expect the status to move to `In Progress` and the status history to record the change.

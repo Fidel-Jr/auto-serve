@@ -5,6 +5,7 @@
 @inject IRepairOrderService RepairOrderService
 @inject IStatusWorkflowService StatusWorkflowService
 @inject IJobCardPdfService JobCardPdfService
+@inject ICurrentUser CurrentUser
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
 
@@ -722,7 +723,9 @@
                 await StatusWorkflowService.ChangeStatusAsync(new ChangeRepairOrderStatusRequest(Id, RepairOrderStatus.Diagnosing, "Job card encoding started."));
             }
             await StatusWorkflowService.ChangeStatusAsync(new ChangeRepairOrderStatusRequest(Id, RepairOrderStatus.AwaitingEstimate, "Job card encoded and submitted for estimate."));
-            Navigation.NavigateTo("/repair-orders");
+            Navigation.NavigateTo(CurrentUser.HasPermission(Permissions.EstimatesView)
+                ? $"/estimates/{Id}"
+                : $"/repair-orders/{Id}");
         }
         catch (Exception exception)
         {

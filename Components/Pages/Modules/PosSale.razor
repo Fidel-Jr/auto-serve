@@ -1,0 +1,556 @@
+@page "/pos/sale"
+@attribute [Authorize(Policy = Permissions.PosSale)]
+@using AutoServe.Services.PointOfSale
+@inject IPosService PosService
+@inject ICurrentUser CurrentUser
+@inject NavigationManager Navigation
+
+<div class="pos-page">
+    <header class="pos-header">
+        <div>
+            <h1 class="pos-title">New sale</h1>
+            <p class="pos-subtitle">
+                <span class="pos-branch-chip">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 9.5 12 4l9 5.5-9 5.5z" />
+                        <path d="M3 9.5V17l9 5 9-5V9.5" />
+                    </svg>
+                    @branchName (@branchCode)
+                </span>
+                <span>Over-the-counter parts. Stock is taken from this branch only.</span>
+            </p>
+        </div>
+        <div class="pos-actions">
+            <a class="pos-btn pos-btn-secondary" href="/pos/transactions">Transactions</a>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="pos-alert pos-alert-error" role="alert">@errorMessage</div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(infoMessage))
+    {
+        <div class="pos-alert pos-alert-info" role="status">@infoMessage</div>
+    }
+
+    <div class="pos-sale-grid">
+        <section class="pos-card pos-search-card">
+            <div class="pos-card-head">
+                <h2 class="pos-card-title">Find parts</h2>
+            </div>
+
+            <div class="pos-search">
+                <svg class="pos-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                     width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m20 20-3.2-3.2" />
+                </svg>
+                <input class="pos-input pos-search-input" id="partSearch" type="search"
+                       placeholder="Part name or part number"
+                       @bind="searchTerm" @bind:event="oninput" @bind:after="SearchPartsAsync" />
+            </div>
+
+            @if (searching)
+            {
+                <span class="pos-hint">Searching...</span>
+            }
+            else if (searchResults is null || searchResults.Count == 0)
+            {
+                <div class="pos-empty">No matching parts.</div>
+            }
+            else
+            {
+                <div class="pos-table-scroll">
+                    <table class="pos-table pos-parts-table">
+                        <thead>
+                            <tr>
+                                <th>Part</th>
+                                <th class="pos-align-right">In stock</th>
+                                <th class="pos-align-right">Price</th>
+                                <th class="pos-add-col"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var part in searchResults)
+                            {
+                                <tr>
+                                    <td class="pos-part-cell">
+                                        <span class="pos-part-name">@part.Name</span>
+                                        <span class="pos-part-no">@part.PartNo</span>
+                                    </td>
+                                    <td class="pos-align-right">
+                                        @if (part.QuantityOnHand <= 0)
+                                        {
+                                            <span class="pos-stock-out">Out of stock</span>
+                                        }
+                                        else if (part.QuantityOnHand <= part.ReorderLevel)
+                                        {
+                                            <span class="pos-stock-low">Low: @part.QuantityOnHand</span>
+                                        }
+                                        else
+                                        {
+                                            @part.QuantityOnHand
+                                        }
+                                    </td>
+                                    <td class="pos-align-right">@Peso(part.SellingPrice)</td>
+                                    <td class="pos-add-cell">
+                                        <button class="pos-btn pos-btn-primary pos-btn-sm"
+                                                disabled="@(isAdding || part.QuantityOnHand <= 0)"
+                                                @onclick="() => AddPartAsync(part)">
+                                            @(isAdding && addingPartId == part.Id ? "Adding..." : "Add")
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <p class="pos-hint pos-table-hint">
+                    Quantity is blocked above the branch quantity on hand.
+                </p>
+            }
+        </section>
+
+        <section class="pos-card pos-sale-card">
+            <div class="pos-card-head">
+                <h2 class="pos-card-title">Sale</h2>
+            </div>
+
+            <div class="pos-field">
+                <label class="pos-label" for="posCustomer">Customer (optional)</label>
+                <select class="pos-select" id="posCustomer">
+                    <option>Walk-in customer</option>
+                </select>
+            </div>
+
+            @if (cart.Count == 0)
+            {
+                <div class="pos-empty">Add parts to start the sale.</div>
+            }
+            else
+            {
+                <div class="pos-cart">
+                    @foreach (var line in cart)
+                    {
+                        <div class="pos-line">
+                            <div class="pos-line-head">
+                                <span class="pos-line-name">@line.Name</span>
+                                <span class="pos-line-total">@Peso(line.LineTotal)</span>
+                            </div>
+                            <div class="pos-line-body">
+                                <div class="pos-stepper">
+                                    <button type="button" class="pos-stepper-btn"
+                                            aria-label="Decrease quantity"
+                                            @onclick="() => AdjustQuantity(line.PartId, -1)">&minus;</button>
+                                    <span class="pos-stepper-value">@line.Quantity</span>
+                                    <button type="button" class="pos-stepper-btn"
+                                            aria-label="Increase quantity"
+                                            @onclick="() => AdjustQuantity(line.PartId, 1)">+</button>
+                                </div>
+                                <span class="pos-line-meta">
+                                    @Peso(line.UnitPrice) each · @OnHandFor(line.PartId) in stock
+                                </span>
+                                <button class="pos-btn pos-btn-secondary pos-btn-sm"
+                                        @onclick="() => RemoveLine(line.PartId)">Remove</button>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+
+            <div class="pos-field">
+                <label class="pos-label" for="posDiscount">Discount (%)</label>
+                <input class="pos-input" id="posDiscount" type="number" min="0" max="100" step="0.01"
+                       value="@discountPercent" @oninput="DiscountPercentChanged" />
+            </div>
+
+            <div class="pos-totals">
+                <div class="pos-total-row">
+                    <span>Subtotal</span>
+                    <span class="pos-align-right">@Peso(subtotal)</span>
+                </div>
+                <div class="pos-total-row">
+                    <span>VAT 12%</span>
+                    <span class="pos-align-right">@Peso(vatAmount)</span>
+                </div>
+                <div class="pos-total-row pos-total-grand">
+                    <span>Total</span>
+                    <span class="pos-align-right pos-total">@Peso(totalAmount)</span>
+                </div>
+            </div>
+
+            @if (discountNeedsApproval && !discountApprovalConfirmed)
+            {
+                <div class="pos-discount-approval">
+                    <p>The discount exceeds 10% of the subtotal and needs Branch Manager approval.</p>
+                    @if (!approvalRequested)
+                    {
+                        <button class="pos-btn pos-btn-secondary" disabled="@isRequestingApproval"
+                                @onclick="RequestDiscountApprovalAsync">
+                            @(isRequestingApproval ? "Requesting..." : "Request discount approval")
+                        </button>
+                    }
+                    else
+                    {
+                        <p class="pos-hint">
+                            Approval requested. Once approved, confirm below to enable payment.
+                        </p>
+                        <label class="pos-checkbox-label">
+                            <input type="checkbox" @bind="discountApprovalConfirmed" />
+                            I confirm the Branch Manager approved this discount.
+                        </label>
+                    }
+                </div>
+            }
+
+            <div class="pos-payment">
+                <h3 class="pos-payment-title">Payment</h3>
+                <div class="pos-pay-methods">
+                    <button type="button" class="pos-pay-method @(paymentMethod == "1" ? "is-active" : "")"
+                            @onclick='() => paymentMethod = "1"'>Cash</button>
+                    <button type="button" class="pos-pay-method @(paymentMethod == "2" ? "is-active" : "")"
+                            @onclick='() => paymentMethod = "2"'>GCash</button>
+                    <button type="button" class="pos-pay-method @(paymentMethod == "3" ? "is-active" : "")"
+                            @onclick='() => paymentMethod = "3"'>Card</button>
+                    <button type="button" class="pos-pay-method @(paymentMethod == "4" ? "is-active" : "")"
+                            @onclick='() => paymentMethod = "4"'>On account</button>
+                </div>
+
+                @if (paymentMethod == "4")
+                {
+                    <div class="pos-field">
+                        <label class="pos-label" for="posAccountCustomer">Company account</label>
+                        <select class="pos-input" id="posAccountCustomer" @bind="accountCustomerIdFilter">
+                            <option value="">Select company account...</option>
+                            @foreach (var acct in accountCustomers)
+                            {
+                                var limitText = acct.CreditLimit.HasValue
+                                    ? $"Bal: {Peso(acct.CurrentBalance)} / {Peso(acct.CreditLimit.Value)}"
+                                    : $"Bal: {Peso(acct.CurrentBalance)} (No limit)";
+                                <option value="@acct.Id">@acct.Name (@acct.CustomerNo) · @limitText · Net @acct.PaymentTermsDays</option>
+                            }
+                        </select>
+                        <span class="pos-hint">Invoice will be billed on account with payment terms due date.</span>
+                    </div>
+                }
+                @if (paymentMethod != "1" && paymentMethod != "4")
+                {
+                    <div class="pos-field">
+                        <label class="pos-label" for="posReference">Reference number</label>
+                        <input class="pos-input" id="posReference" type="text" @bind="referenceNumber" />
+                        <span class="pos-hint">Required for GCash and Card payments.</span>
+                    </div>
+                }
+                @if (paymentMethod == "1")
+                {
+                    <div class="pos-field">
+                        <label class="pos-label" for="posTendered">Amount received (₱)</label>
+                        <input class="pos-input" id="posTendered" type="number" step="0.01"
+                               @bind="amountTendered" />
+                    </div>
+                    <p class="pos-change">Change: <strong>@Peso(changeAmount)</strong></p>
+                }
+
+                <button class="pos-btn pos-btn-primary pos-btn-block pos-btn-pay" disabled="@PayDisabled"
+                        @onclick="() => PayAsync(overrideCreditLimit: false)">
+                    @(isPaying ? "Processing..." : $"Complete sale · {Peso(totalAmount)}")
+                </button>
+                @if (canOfferCreditLimitOverride && CurrentUser.HasPermission(Permissions.CompanyAccountsManage))
+                {
+                    <button type="button" class="pos-btn pos-btn-secondary pos-btn-block"
+                            style="margin-top: 0.5rem;"
+                            disabled="@isPaying"
+                            @onclick="() => PayAsync(overrideCreditLimit: true)">
+                        Override credit limit &amp; complete sale
+                    </button>
+                }
+                <span class="pos-hint pos-pay-hint">@payHint</span>
+                <p class="pos-hint pos-pay-note">
+                    Complete the sale to deduct stock and print the receipt.
+                </p>
+            </div>
+        </section>
+    </div>
+</div>
+
+@code {
+    private const decimal VatRate = 12m;
+    private const decimal DiscountApprovalPercent = 10m;
+
+    private string branchName = string.Empty;
+    private string branchCode = string.Empty;
+    private IReadOnlyList<PosAccountCustomerOption> accountCustomers = Array.Empty<PosAccountCustomerOption>();
+    private string accountCustomerIdFilter = string.Empty;
+    private bool canOfferCreditLimitOverride;
+    private string searchTerm = string.Empty;
+    private bool searching;
+    private IReadOnlyList<PosPartRow>? searchResults;
+    private readonly List<PosCartLine> cart = new();
+    private decimal discountPercent;
+    private string paymentMethod = "1";
+    private string? referenceNumber;
+    private decimal? amountTendered;
+    private string errorMessage = string.Empty;
+    private string infoMessage = string.Empty;
+    private bool isAdding;
+    private int? addingPartId;
+    private bool isRequestingApproval;
+    private bool approvalRequested;
+    private int? discountApprovalRequestId;
+    private bool discountApprovalConfirmed;
+    private bool isPaying;
+
+    public sealed class PosCartLine
+    {
+        public int PartId { get; set; }
+        public string PartNo { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public decimal UnitPrice { get; set; }
+        public int Quantity { get; set; }
+        public decimal LineTotal { get; set; }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var context = await PosService.GetSaleContextAsync();
+        branchName = context.BranchName;
+        branchCode = context.BranchCode;
+        accountCustomers = context.AccountCustomers ?? Array.Empty<PosAccountCustomerOption>();
+        await SearchPartsAsync();
+    }
+
+    private async Task SearchPartsAsync()
+    {
+        searching = true;
+        errorMessage = string.Empty;
+
+        try
+        {
+            searchResults = await PosService.SearchPartsAsync(
+                string.IsNullOrWhiteSpace(searchTerm) ? null : searchTerm.Trim(), 1, 6);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+            searchResults = Array.Empty<PosPartRow>();
+        }
+        finally
+        {
+            searching = false;
+        }
+    }
+
+    private async Task AddPartAsync(PosPartRow part)
+    {
+        isAdding = true;
+        addingPartId = part.Id;
+        errorMessage = string.Empty;
+
+        try
+        {
+            var existing = cart.FirstOrDefault(line => line.PartId == part.Id);
+            if (existing is not null)
+            {
+                var combined = existing.Quantity + 1;
+                if (combined > part.QuantityOnHand)
+                {
+                    errorMessage = $"Quantity on hand for {part.PartNo} is {part.QuantityOnHand}.";
+                    return;
+                }
+
+                existing.Quantity = combined;
+                existing.LineTotal = Round(combined * existing.UnitPrice);
+            }
+            else
+            {
+                cart.Add(new PosCartLine
+                {
+                    PartId = part.Id,
+                    PartNo = part.PartNo,
+                    Name = part.Name,
+                    UnitPrice = part.SellingPrice,
+                    Quantity = 1,
+                    LineTotal = Round(part.SellingPrice)
+                });
+            }
+        }
+        finally
+        {
+            isAdding = false;
+            addingPartId = null;
+        }
+    }
+
+    private void AdjustQuantity(int partId, int delta)
+    {
+        var line = cart.FirstOrDefault(l => l.PartId == partId);
+        if (line is null)
+        {
+            return;
+        }
+
+        var quantity = Math.Max(1, line.Quantity + delta);
+        var onHand = OnHandFor(partId);
+        if (onHand > 0 && quantity > onHand)
+        {
+            quantity = onHand;
+        }
+
+        line.Quantity = quantity;
+        line.LineTotal = Round(quantity * line.UnitPrice);
+    }
+
+    private int OnHandFor(int partId) =>
+        searchResults?.FirstOrDefault(p => p.Id == partId)?.QuantityOnHand ?? 0;
+
+    private void RemoveLine(int partId) =>
+        cart.RemoveAll(line => line.PartId == partId);
+
+    private void DiscountPercentChanged(ChangeEventArgs e)
+    {
+        if (decimal.TryParse(e.Value?.ToString(), out var value) && value >= 0)
+        {
+            discountPercent = Math.Min(value, 100m);
+        }
+        else
+        {
+            discountPercent = 0m;
+        }
+
+        discountApprovalConfirmed = false;
+    }
+
+    private decimal subtotal => Round(cart.Sum(line => line.LineTotal));
+    private decimal discountAmount => Round(subtotal * discountPercent / 100m);
+    private decimal vatAmount => Round((subtotal - discountAmount) * VatRate / 100m);
+    private decimal totalAmount => subtotal - discountAmount + vatAmount;
+    private decimal discountThreshold => Round(subtotal * DiscountApprovalPercent / 100m);
+    private bool discountNeedsApproval => discountAmount > discountThreshold;
+
+    private decimal changeAmount =>
+        paymentMethod == "1" && amountTendered.HasValue
+            ? Round(amountTendered.Value - totalAmount)
+            : 0m;
+
+    private int? SelectedAccountCustomerId =>
+        int.TryParse(accountCustomerIdFilter, out var id) ? id : null;
+
+    private bool PayDisabled =>
+        isPaying || cart.Count == 0 ||
+        (discountNeedsApproval && !discountApprovalConfirmed) ||
+        (paymentMethod == "1" && (!amountTendered.HasValue || amountTendered.Value < totalAmount)) ||
+        (paymentMethod == "4" && !SelectedAccountCustomerId.HasValue) ||
+        ((paymentMethod == "2" || paymentMethod == "3") && string.IsNullOrWhiteSpace(referenceNumber));
+
+    private string payHint
+    {
+        get
+        {
+            if (cart.Count == 0) return "Add parts to the cart.";
+            if (paymentMethod == "4" && !SelectedAccountCustomerId.HasValue)
+            {
+                return "Select a company account for On Account sales.";
+            }
+            if (paymentMethod == "1" && (!amountTendered.HasValue || amountTendered.Value < totalAmount))
+            {
+                return "Amount received cannot be less than the total.";
+            }
+
+            if (discountNeedsApproval)
+            {
+                return discountApprovalConfirmed
+                    ? string.Empty
+                    : "Branch Manager approval is required for this discount.";
+            }
+
+            return string.Empty;
+        }
+    }
+
+    private async Task RequestDiscountApprovalAsync()
+    {
+        if (discountAmount <= 0)
+        {
+            errorMessage = "Enter a discount amount before requesting approval.";
+            return;
+        }
+
+        isRequestingApproval = true;
+        errorMessage = string.Empty;
+
+        try
+        {
+            var approvalId = await PosService.RequestDiscountApprovalAsync(
+                discountAmount, "Point-of-sale discount above 10% of subtotal");
+
+            if (approvalId is int id)
+            {
+                discountApprovalRequestId = id;
+                approvalRequested = true;
+                infoMessage = $"Discount approval request #{id} created. Awaiting Branch Manager approval.";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isRequestingApproval = false;
+        }
+    }
+
+    private async Task PayAsync(bool overrideCreditLimit)
+    {
+        if (PayDisabled) return;
+
+        errorMessage = string.Empty;
+        infoMessage = string.Empty;
+        canOfferCreditLimitOverride = false;
+        isPaying = true;
+
+        try
+        {
+            var lines = cart.Select(line => new PosSaleLineInput(
+                line.PartId,
+                line.Quantity,
+                line.UnitPrice)).ToList();
+
+            var result = await PosService.CompleteSaleAsync(new CreatePosSaleRequest(
+                lines,
+                paymentMethod == "4" ? SelectedAccountCustomerId : null,
+                int.Parse(paymentMethod),
+                paymentMethod == "1" ? amountTendered : totalAmount,
+                referenceNumber,
+                discountAmount,
+                discountNeedsApproval ? discountApprovalRequestId : null,
+                overrideCreditLimit));
+
+            Navigation.NavigateTo(result.ReceiptUrl);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+            if (!overrideCreditLimit &&
+                ex.Message.Contains("credit limit", StringComparison.OrdinalIgnoreCase))
+            {
+                canOfferCreditLimitOverride = true;
+            }
+        }
+        finally
+        {
+            isPaying = false;
+        }
+    }
+
+    private static decimal Round(decimal value) =>
+        Math.Round(value, 2, MidpointRounding.AwayFromZero);
+
+    private static string Peso(decimal value) =>
+        $"\u20B1{value:N2}";
+}

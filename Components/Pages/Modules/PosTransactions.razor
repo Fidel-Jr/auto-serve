@@ -1,0 +1,375 @@
+@page "/pos/transactions"
+@attribute [Authorize(Policy = Permissions.PosView)]
+@using AutoServe.Services.PointOfSale
+@inject IPosService PosService
+@inject NavigationManager Navigation
+
+<div class="pos-page">
+    <header class="pos-header">
+        <div>
+            <h1 class="pos-title">POS transactions</h1>
+            <p class="pos-subtitle">
+                <span class="pos-branch-chip">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 9.5 12 4l9 5.5-9 5.5z" />
+                        <path d="M3 9.5V17l9 5 9-5V9.5" />
+                    </svg>
+                    @BranchLabel
+                </span>
+                <span>Over-the-counter sales. Stock is deducted when a sale is completed.</span>
+            </p>
+        </div>
+        @if (canCreateSale)
+        {
+            <div class="pos-actions">
+                <a class="pos-btn pos-btn-primary" href="/pos/sale">New sale</a>
+            </div>
+        }
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="pos-alert pos-alert-error" role="alert">@errorMessage</div>
+    }
+
+    <div class="pos-stats">
+        <section class="pos-stat">
+            <span class="pos-stat-label">Sales today</span>
+            <strong class="pos-stat-value">@Peso(summary?.SalesToday ?? 0m)</strong>
+            <span class="pos-stat-meta">
+                @CountLabel(summary?.SalesTodayCount ?? 0, "completed sale")
+            </span>
+        </section>
+        <section class="pos-stat">
+            <span class="pos-stat-label">Cash today</span>
+            <strong class="pos-stat-value">@Peso(summary?.CashToday ?? 0m)</strong>
+            <span class="pos-stat-meta">To count at close</span>
+        </section>
+        <section class="pos-stat">
+            <span class="pos-stat-label">GCash and card today</span>
+            <strong class="pos-stat-value">@Peso(summary?.ElectronicToday ?? 0m)</strong>
+            <span class="pos-stat-meta">Paid electronically</span>
+        </section>
+        <section class="pos-stat">
+            <span class="pos-stat-label">Total transactions</span>
+            <strong class="pos-stat-value">@(summary?.TransactionCount ?? 0)</strong>
+            <span class="pos-stat-meta">@(canSelectBranch && string.IsNullOrEmpty(branchFilter) ? "Across all branches" : "At this branch")</span>
+        </section>
+    </div>
+
+    <section class="pos-card">
+        <div class="pos-tabs">
+            <button type="button" class="pos-tab @(selectedStatus is null ? "is-active" : "")"
+                    @onclick="() => SelectStatusAsync(null)">
+                All <span class="pos-tab-count">@(summary?.TransactionCount ?? 0)</span>
+            </button>
+            <button type="button" class="pos-tab @(selectedStatus == PosPolicy.PostedStatus ? "is-active" : "")"
+                    @onclick="() => SelectStatusAsync(PosPolicy.PostedStatus)">
+                Posted <span class="pos-tab-count">@(summary?.TransactionCount ?? 0)</span>
+            </button>
+        </div>
+
+        <div class="pos-filters">
+            <div class="pos-filter pos-filter-search">
+                <label class="pos-label" for="posSearch">Search</label>
+                <div class="pos-search">
+                    <svg class="pos-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                         width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+                         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="7" />
+                        <path d="m20 20-3.2-3.2" />
+                    </svg>
+                    <input class="pos-input pos-search-input" id="posSearch" type="search"
+                           placeholder="POS number, customer or cashier"
+                           @bind="search" @bind:event="oninput" @bind:after="LoadFirstPageAsync" />
+                </div>
+            </div>
+
+            <div class="pos-filter">
+                <label class="pos-label" for="posPayment">Payment</label>
+                <select class="pos-select" id="posPayment"
+                        @bind="paymentFilter" @bind:after="LoadFirstPageAsync">
+                    <option value="">All methods</option>
+                    <option value="1">Cash</option>
+                    <option value="2">GCash</option>
+                    <option value="3">Card</option>
+                    <option value="4">On account</option>
+                </select>
+            </div>
+
+            @if (canSelectBranch)
+            {
+                <div class="pos-filter">
+                    <label class="pos-label" for="posBranch">Branch</label>
+                    <select class="pos-select" id="posBranch"
+                            @bind="branchFilter" @bind:after="OnBranchChangedAsync">
+                        <option value="">All branches</option>
+                        @foreach (var branch in branches)
+                        {
+                            <option value="@branch.Id">@branch.Name (@branch.BranchCode)</option>
+                        }
+                    </select>
+                </div>
+            }
+        </div>
+
+        @if (isInitialLoading || isLoading)
+        {
+            <div class="pos-loading" role="status" aria-live="polite">
+                <span class="pos-spinner" aria-hidden="true"></span>
+                <span>Loading transactions...</span>
+            </div>
+        }
+        else if (items is null || items.Count == 0)
+        {
+            <div class="pos-empty">
+                <p>No point-of-sale transactions found.</p>
+            </div>
+        }
+        else
+        {
+            <div class="pos-table-scroll">
+                <table class="pos-table pos-transactions-table">
+                    <thead>
+                        <tr>
+                            <th>Sale</th>
+                            @if (canSelectBranch)
+                            {
+                                <th>Branch</th>
+                            }
+                            <th>Customer</th>
+                            <th>Items</th>
+                            <th>Payment</th>
+                            <th>Status</th>
+                            <th class="pos-align-right">Total</th>
+                            <th class="pos-actions-col"></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in items)
+                        {
+                            <tr class="pos-row" @onclick="() => OpenTransaction(row.Id)">
+                                <td class="pos-sale-cell">
+                                    <span class="pos-number">@row.PosNumber</span>
+                                    <span class="pos-row-meta">@LocalDate(row.CreatedAt) · @row.CashierName</span>
+                                </td>
+                                @if (canSelectBranch)
+                                {
+                                    <td class="pos-sale-cell">
+                                        <span class="pos-number">@row.BranchCode</span>
+                                        <span class="pos-row-meta">@row.BranchName</span>
+                                    </td>
+                                }
+                                <td>@(row.CustomerName ?? "Walk-in")</td>
+                                <td class="pos-items-cell">
+                                    <span class="pos-item-name">@row.ItemSummary</span>
+                                    <span class="pos-row-meta">@CountLabel(row.ItemCount, "item")</span>
+                                </td>
+                                <td>@row.PaymentMethodText</td>
+                                <td>
+                                    <span class="pos-badge @StatusClass(row.Status)">@row.StatusText</span>
+                                </td>
+                                <td class="pos-align-right pos-total">@Peso(row.TotalAmount)</td>
+                                <td class="pos-row-actions">
+                                    <a class="pos-btn pos-btn-secondary pos-btn-sm"
+                                       href="@($"/pos/transactions/{row.Id}")"
+                                       @onclick:stopPropagation="true">Open</a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="pos-footer">
+                <span class="pos-showing">
+                    Showing @StartItem to @EndItem of @totalCount transactions
+                </span>
+                <div class="pos-pager">
+                    <button class="pos-btn pos-btn-secondary pos-btn-sm" disabled="@(page == 1)"
+                            @onclick="GoToPreviousPage">Previous</button>
+                    <span class="pos-page-info">@(page) of @TotalPages</span>
+                    <button class="pos-btn pos-btn-secondary pos-btn-sm" disabled="@(page * PageSize >= totalCount)"
+                            @onclick="GoToNextPage">Next</button>
+                </div>
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    private const int PageSize = 20;
+
+    private string branchName = string.Empty;
+    private string branchCode = string.Empty;
+    private bool canSelectBranch;
+    private bool canCreateSale;
+    private IReadOnlyList<PosBranchOption> branches = Array.Empty<PosBranchOption>();
+    private string branchFilter = string.Empty;
+    private IReadOnlyList<PosTransactionRow>? items;
+    private PosTransactionSummary? summary;
+    private int totalCount;
+    private int page = 1;
+    private string search = string.Empty;
+    private string paymentFilter = string.Empty;
+    private int? selectedStatus;
+    private string errorMessage = string.Empty;
+    private bool isInitialLoading = true;
+    private bool isLoading;
+
+    private int? SelectedBranchId => int.TryParse(branchFilter, out var id) ? id : null;
+    private string BranchLabel
+    {
+        get
+        {
+            if (canSelectBranch && SelectedBranchId is int id)
+            {
+                var selected = branches.FirstOrDefault(b => b.Id == id);
+                if (selected is not null)
+                {
+                    return $"{selected.Name} ({selected.BranchCode})";
+                }
+            }
+
+            return $"{branchName} ({branchCode})";
+        }
+    }
+
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling((double)totalCount / PageSize));
+    private int StartItem => items is null || items.Count == 0 ? 0 : (page - 1) * PageSize + 1;
+    private int EndItem => items is null || items.Count == 0 ? 0 : Math.Min(page * PageSize, totalCount);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await LoadContextAsync();
+            await LoadSummaryAsync();
+            await LoadFirstPageAsync();
+        }
+        finally
+        {
+            isInitialLoading = false;
+        }
+    }
+
+    private async Task LoadContextAsync()
+    {
+        try
+        {
+            var context = await PosService.GetTransactionContextAsync(SelectedBranchId);
+            branchName = context.BranchName;
+            branchCode = context.BranchCode;
+            canSelectBranch = context.CanSelectBranch;
+            canCreateSale = context.CanCreateSale;
+            branches = context.Branches;
+        }
+        catch
+        {
+            branchName = "—";
+            branchCode = "—";
+        }
+    }
+
+    private async Task LoadSummaryAsync()
+    {
+        try
+        {
+            summary = await PosService.GetTransactionSummaryAsync(SelectedBranchId);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+    }
+
+    private async Task OnBranchChangedAsync()
+    {
+        await LoadSummaryAsync();
+        await LoadFirstPageAsync();
+    }
+
+    private async Task LoadFirstPageAsync()
+    {
+        page = 1;
+        await LoadPageAsync();
+    }
+
+    private async Task LoadPageAsync()
+    {
+        if (isLoading) return;
+        isLoading = true;
+        errorMessage = string.Empty;
+
+        try
+        {
+            int? paymentMethod = int.TryParse(paymentFilter, out var method) ? method : null;
+
+            var result = await PosService.GetTransactionsAsync(new PosTransactionListFilter(
+                SelectedBranchId,
+                string.IsNullOrWhiteSpace(search) ? null : search.Trim(),
+                page,
+                PageSize,
+                selectedStatus,
+                paymentMethod));
+
+            items = result.Items;
+            totalCount = result.TotalCount;
+            page = result.Page;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task SelectStatusAsync(int? status)
+    {
+        selectedStatus = status;
+        await LoadFirstPageAsync();
+    }
+
+    private async Task GoToPreviousPage()
+    {
+        if (page > 1)
+        {
+            page--;
+            await LoadPageAsync();
+        }
+    }
+
+    private async Task GoToNextPage()
+    {
+        if (page * PageSize < totalCount)
+        {
+            page++;
+            await LoadPageAsync();
+        }
+    }
+
+    private void OpenTransaction(int id) =>
+        Navigation.NavigateTo($"/pos/transactions/{id}");
+
+    private static string StatusClass(int status) =>
+        status == PosPolicy.PostedStatus ? "pos-badge-posted" : "pos-badge-neutral";
+
+    private static string CountLabel(int count, string singular) =>
+        count == 1 ? $"1 {singular}" : $"{count} {singular}s";
+
+    private static string LocalDate(DateTime value)
+    {
+        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
+        return local.Date == DateTime.Today
+            ? $"Today {local.ToString("h:mm tt")}"
+            : local.ToString("MMM d, h:mm tt");
+    }
+
+    private static string Peso(decimal value) =>
+        $"\u20B1{value:N2}";
+}

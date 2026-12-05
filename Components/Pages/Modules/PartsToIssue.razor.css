@@ -444,10 +444,59 @@
 
 .pti-footer {
     display: flex;
+    align-items: center;
     justify-content: space-between;
+    gap: 12px;
     padding: 13px 20px;
     border-top: 1px solid #e9eef4;
     color: #728296;
+}
+
+.pti-filters-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: flex-end;
+}
+
+.pti-search-col {
+    flex: 1 1 260px;
+    min-width: 220px;
+}
+
+.pti-date-col {
+    min-width: 155px;
+}
+
+.pti-issued-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #e6f6ec;
+    color: #166534;
+    font-weight: 700;
+    font-size: 12px;
+}
+
+.pti-pager {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.pti-page-info {
+    font-size: 13px;
+    color: #486581;
+}
+
+.pti-btn-sm {
+    min-height: 32px;
+    padding: 6px 12px;
+    font-size: 12px;
+}
     font-size: 12px;
 }
 

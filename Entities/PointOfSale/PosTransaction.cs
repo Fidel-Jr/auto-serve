@@ -16,6 +16,7 @@ public class PosTransaction
     public int CashierId { get; set; }
     public User? Cashier { get; set; }
     public decimal Subtotal { get; set; }
+    public decimal DiscountAmount { get; set; }
     public decimal VatRate { get; set; }
     public decimal VatAmount { get; set; }
     public decimal TotalAmount { get; set; }

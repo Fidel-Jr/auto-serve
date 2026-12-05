@@ -1,0 +1,354 @@
+@page "/oversight"
+@attribute [Authorize(Policy = Permissions.OversightView)]
+@using AutoServe.Services.Oversight
+@using AutoServe.Services.RepairOrders
+@inject IOversightService OversightService
+
+<div class="ov-page">
+    <header class="ov-header">
+        <div>
+            <h1 class="ov-title">Oversight</h1>
+            <p class="ov-subtitle">
+                Read-only exceptions across every branch: large discounts, voids, refunds, stock
+                adjustments, purchase orders, and decisions a Branch Manager self-approved.
+            </p>
+        </div>
+    </header>
+
+    @if (result?.Summary is { } summary)
+    {
+        <div class="ov-stats">
+            <section class="ov-stat">
+                <span class="ov-stat-label">Waiting for managers</span>
+                <strong class="ov-stat-value @(summary.WaitingCount > 0 ? "ov-warn" : string.Empty)">
+                    @summary.WaitingCount
+                </strong>
+                <span class="ov-stat-note">@WaitingNote(summary)</span>
+            </section>
+            <section class="ov-stat">
+                <span class="ov-stat-label">Self-approved</span>
+                <strong class="ov-stat-value @(summary.SelfApprovedCount > 0 ? "ov-warn" : string.Empty)">
+                    @summary.SelfApprovedCount
+                </strong>
+                <span class="ov-stat-note">@Peso(summary.SelfApprovedAmount) total value</span>
+            </section>
+            <section class="ov-stat">
+                <span class="ov-stat-label">Voids &amp; refunds</span>
+                <strong class="ov-stat-value">@Peso(summary.VoidsAndRefundsAmount)</strong>
+                <span class="ov-stat-note">
+                    @CountLabel(summary.VoidCount, "void"), @CountLabel(summary.RefundCount, "refund")
+                </span>
+            </section>
+            <section class="ov-stat">
+                <span class="ov-stat-label">Discounts &amp; adjustments</span>
+                <strong class="ov-stat-value">@Peso(summary.DiscountsAndAdjustmentsAmount)</strong>
+                <span class="ov-stat-note">@CountLabel(summary.DiscountAndAdjustmentCount, "exception")</span>
+            </section>
+        </div>
+    }
+
+    <section class="ov-card">
+        <div class="ov-filters">
+            <div class="ov-filter ov-filter-search">
+                <label class="ov-label" for="oversightSearch">Search</label>
+                <div class="ov-search">
+                    <svg class="ov-search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="6.5" />
+                        <path d="M15.8 15.8 21 21" />
+                    </svg>
+                    <input id="oversightSearch" class="ov-input ov-search-input" type="search"
+                           placeholder="Reason, remarks, part or staff"
+                           @bind="search" @bind:event="oninput" @bind:after="ResetAndLoadAsync" />
+                </div>
+            </div>
+
+            <div class="ov-filter">
+                <label class="ov-label" for="oversightBranch">Branch</label>
+                <select id="oversightBranch" class="ov-input"
+                        @bind="branchFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="">All branches</option>
+                    @foreach (var branch in branches)
+                    {
+                        <option value="@branch.Id">@branch.Name (@branch.BranchCode)</option>
+                    }
+                </select>
+            </div>
+
+            <div class="ov-filter">
+                <label class="ov-label" for="oversightType">Type</label>
+                <select id="oversightType" class="ov-input"
+                        @bind="typeFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="">All exceptions</option>
+                    <option value="@ApprovalRequestTypes.EstimateDiscount">Estimate discounts</option>
+                    <option value="@ApprovalRequestTypes.POSDiscount">POS discounts</option>
+                    <option value="@ApprovalRequestTypes.VoidInvoice">Invoice voids</option>
+                    <option value="@ApprovalRequestTypes.Refund">Refunds</option>
+                    <option value="@ApprovalRequestTypes.StockAdjustment">Stock adjustments</option>
+                    <option value="@ApprovalRequestTypes.PurchaseOrder">Purchase orders</option>
+                </select>
+            </div>
+
+            <div class="ov-filter">
+                <label class="ov-label" for="oversightStatus">Status</label>
+                <select id="oversightStatus" class="ov-input"
+                        @bind="statusFilter" @bind:after="ResetAndLoadAsync">
+                    <option value="">All statuses</option>
+                    <option value="@ApprovalRequestStatus.Pending">Waiting</option>
+                    <option value="@ApprovalRequestStatus.Approved">Approved</option>
+                    <option value="@ApprovalRequestStatus.Rejected">Rejected</option>
+                </select>
+            </div>
+
+            <div class="ov-filter">
+                <label class="ov-label" for="oversightFrom">From</label>
+                <input id="oversightFrom" class="ov-input" type="date"
+                       @bind="fromDate" @bind:after="ResetAndLoadAsync" />
+            </div>
+
+            <div class="ov-filter">
+                <label class="ov-label" for="oversightTo">To</label>
+                <input id="oversightTo" class="ov-input" type="date"
+                       @bind="toDate" @bind:after="ResetAndLoadAsync" />
+            </div>
+
+            <label class="ov-filter ov-check">
+                <input type="checkbox" @bind="selfApprovedOnly" @bind:after="ResetAndLoadAsync" />
+                <span>Self-approved only</span>
+            </label>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="ov-alert ov-alert-error" role="alert">@errorMessage</div>
+        }
+
+        <div class="ov-table-scroll">
+            <table class="ov-table">
+                <thead>
+                    <tr>
+                        <th>Raised</th>
+                        <th>Type</th>
+                        <th>Reference &amp; reason</th>
+                        <th>Branch</th>
+                        <th class="ov-num-col">Value</th>
+                        <th>Requested by</th>
+                        <th>Decision</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (isLoading)
+                    {
+                        <tr>
+                            <td colspan="7" class="ov-empty" role="status">Loading exceptions...</td>
+                        </tr>
+                    }
+                    else if (result is null || result.Items.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="7" class="ov-empty">No exceptions match these filters.</td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var row in result.Items)
+                        {
+                            <tr>
+                                <td class="ov-date">
+                                    <span>@LocalDateTime(row.CreatedAt)</span>
+                                </td>
+                                <td>
+                                    <div class="ov-type-cell">
+                                        <span class="ov-type ov-type-@row.RequestType">@row.RequestTypeText</span>
+                                        @if (row.IsSelfApproved)
+                                        {
+                                            <span class="ov-badge ov-badge-self">Self-approved</span>
+                                        }
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="ov-reference">
+                                        @if (!string.IsNullOrWhiteSpace(row.DetailHref))
+                                        {
+                                            <a class="ov-ref-link" href="@row.DetailHref">@row.ReferenceLabel</a>
+                                        }
+                                        else
+                                        {
+                                            <strong>@row.ReferenceLabel</strong>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(row.DetailSummary))
+                                        {
+                                            <span class="ov-summary">@row.DetailSummary</span>
+                                        }
+                                        <span class="ov-reason">@row.Reason</span>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="ov-branch">
+                                        <strong>@row.BranchCode</strong>
+                                        <span>@row.BranchName</span>
+                                    </div>
+                                </td>
+                                <td class="ov-num">@Peso(row.Amount)</td>
+                                <td class="ov-user">@row.RequestedByName</td>
+                                <td>
+                                    <div class="ov-decision-cell">
+                                        <span class="ov-status ov-status-@row.Status">@row.StatusText</span>
+                                        @if (!string.IsNullOrWhiteSpace(row.DecidedByName))
+                                        {
+                                            <span class="ov-decided-by">@row.DecidedByName</span>
+                                        }
+                                        @if (row.DecidedAt is DateTime decidedAt)
+                                        {
+                                            <span class="ov-decided-at">@LocalDateTime(decidedAt)</span>
+                                        }
+                                        else if (row.Status == ApprovalRequestStatus.Pending)
+                                        {
+                                            <span class="ov-decided-at">@WaitingAge(row.CreatedAt)</span>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(row.DecisionRemarks))
+                                        {
+                                            <span class="ov-remarks">@row.DecisionRemarks</span>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="ov-footer">
+            <span>Showing @StartItem to @EndItem of @(result?.TotalCount ?? 0) exceptions</span>
+            <div class="ov-pager">
+                <button type="button" class="ov-btn"
+                        disabled="@(result is null || page <= 1 || isLoading)"
+                        @onclick="() => ChangePageAsync(-1)">Previous</button>
+                <button type="button" class="ov-btn"
+                        disabled="@(result is null || page >= TotalPages || isLoading)"
+                        @onclick="() => ChangePageAsync(1)">Next</button>
+            </div>
+        </div>
+    </section>
+</div>
+
+@code {
+    private const int PageSize = 15;
+
+    private IReadOnlyList<OversightBranchOption> branches = Array.Empty<OversightBranchOption>();
+    private OversightPage? result;
+    private string search = string.Empty;
+    private string branchFilter = string.Empty;
+    private string typeFilter = string.Empty;
+    private string statusFilter = string.Empty;
+    private DateTime? fromDate;
+    private DateTime? toDate;
+    private bool selfApprovedOnly;
+    private int page = 1;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    private int? SelectedBranchId => int.TryParse(branchFilter, out var value) ? value : null;
+    private int? SelectedType => int.TryParse(typeFilter, out var value) ? value : null;
+    private int? SelectedStatus => int.TryParse(statusFilter, out var value) ? value : null;
+
+    private int StartItem => result is null || result.TotalCount == 0 ? 0 : ((page - 1) * PageSize) + 1;
+    private int EndItem => result is null ? 0 : Math.Min(page * PageSize, result.TotalCount);
+    private int TotalPages => result is null || result.TotalCount == 0
+        ? 1
+        : (int)Math.Ceiling(result.TotalCount / (double)PageSize);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            branches = await OversightService.GetBranchesAsync();
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task ResetAndLoadAsync()
+    {
+        page = 1;
+        await LoadAsync();
+    }
+
+    private async Task ChangePageAsync(int delta)
+    {
+        var target = page + delta;
+        if (target < 1 || target > TotalPages)
+        {
+            return;
+        }
+
+        page = target;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            result = await OversightService.GetPageAsync(new OversightFilter(
+                SelectedBranchId,
+                SelectedType,
+                selfApprovedOnly,
+                page,
+                PageSize,
+                SelectedStatus,
+                fromDate,
+                toDate,
+                search));
+        }
+        catch (Exception exception)
+        {
+            errorMessage = exception.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static string WaitingNote(OversightSummary summary)
+    {
+        if (summary.WaitingCount == 0)
+        {
+            return "None waiting";
+        }
+
+        return summary.OldestWaitingDays switch
+        {
+            null or 0 => "Oldest raised today",
+            1 => "Oldest 1 day",
+            var d => $"Oldest {d} days"
+        };
+    }
+
+    private static string WaitingAge(DateTime createdAt)
+    {
+        var days = (int)Math.Max(0, (DateTime.UtcNow - createdAt).TotalDays);
+        return days == 0 ? "Waiting today" : days == 1 ? "Waiting 1 day" : $"Waiting {days} days";
+    }
+
+    private static string CountLabel(int count, string singular) =>
+        count == 1 ? $"1 {singular}" : $"{count} {singular}s";
+
+    private static string Peso(decimal value) => $"\u20B1{value:N2}";
+
+    private static string LocalDateTime(DateTime value)
+    {
+        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
+        return local.ToString("MMM d, yyyy h:mm tt");
+    }
+}

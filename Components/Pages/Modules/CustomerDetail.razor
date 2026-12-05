@@ -4,6 +4,7 @@
 @using AutoServe.Entities.Vehicle
 @using AutoServe.Services.Customers
 @inject ICustomerService CustomerService
+@inject ICurrentUser CurrentUser
 
 <div class="cv-customer">
     <nav class="cv-breadcrumb" aria-label="Breadcrumb">
@@ -47,7 +48,10 @@
 
             <div class="cv-header-actions">
                 <a class="cv-btn cv-btn-secondary" href="/customers">Back to list</a>
-                <a class="cv-btn cv-btn-primary" href="@($"/customers/{customer.Id}/edit")">Edit customer</a>
+                @if (CurrentUser.HasPermission(Permissions.CustomersEdit))
+                {
+                    <a class="cv-btn cv-btn-primary" href="@($"/customers/{customer.Id}/edit")">Edit customer</a>
+                }
             </div>
         </header>
 
@@ -77,6 +81,21 @@
                             <dt>Payment terms</dt>
                             <dd>@PaymentTermText(customer.PaymentTerm)</dd>
                         </div>
+                        @if (isCompany)
+                        {
+                            <div class="cv-detail">
+                                <dt>Allow on-account billing</dt>
+                                <dd>@(customer.AllowAccount ? "Yes" : "No")</dd>
+                            </div>
+                            <div class="cv-detail">
+                                <dt>Payment terms (days)</dt>
+                                <dd>@customer.PaymentTermsDays</dd>
+                            </div>
+                            <div class="cv-detail">
+                                <dt>Credit limit</dt>
+                                <dd>@(customer.CreditLimit.HasValue ? Peso(customer.CreditLimit.Value) : "—")</dd>
+                            </div>
+                        }
                         <div class="cv-detail">
                             <dt>Status</dt>
                             <dd>@customer.Status</dd>
@@ -226,8 +245,14 @@
                 <section class="cv-next">
                     <h2 class="cv-next-title">Quick actions</h2>
                     <div class="cv-quick">
-                        <a class="cv-btn cv-btn-secondary" href="@($"/customers/{customer.Id}/edit")">Edit customer</a>
-                        <a class="cv-btn cv-btn-secondary" href="/vehicles/new">Add a vehicle</a>
+                        @if (CurrentUser.HasPermission(Permissions.CustomersEdit))
+                        {
+                            <a class="cv-btn cv-btn-secondary" href="@($"/customers/{customer.Id}/edit")">Edit customer</a>
+                        }
+                        @if (CurrentUser.HasPermission(Permissions.VehiclesCreate))
+                        {
+                            <a class="cv-btn cv-btn-secondary" href="/vehicles/new">Add a vehicle</a>
+                        }
                         <a class="cv-btn cv-btn-secondary" href="/customers">Back to customers</a>
                     </div>
                 </section>
@@ -290,4 +315,6 @@
 
     private static string FormatDate(DateTime value) =>
         value.ToLocalTime().ToString("MMM d, yyyy");
+
+    private static string Peso(decimal value) => $"\u20B1{value:N2}";
 }

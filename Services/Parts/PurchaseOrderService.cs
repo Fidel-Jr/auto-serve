@@ -205,8 +205,7 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
 
     private static readonly string[] ApproverRoles =
     {
-        RoleNames.Administrator,
-        "Owner"
+        RoleNames.BranchManager
     };
 
     private static readonly int[] RequestableRepairOrderStatuses =
@@ -722,12 +721,7 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
         EnsureViewBranch(order.BranchId);
 
         var approval = await GetPendingApprovalAsync(dbContext, order.Id, cancellationToken);
-
-        if (approval is not null && approval.RequestedBy == approverId)
-        {
-            throw new UnauthorizedAccessException(
-                "You cannot approve your own purchase request.");
-        }
+        var selfApproved = approval is not null && approval.RequestedBy == approverId;
 
         var now = DateTime.UtcNow;
         var decisionRemarks = NormalizeOptional(remarks, 255, "Remarks");
@@ -743,7 +737,10 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             approval.DecidedBy = approverId;
             approval.DecidedAt = now;
             approval.DecisionRemarks = decisionRemarks;
+            approval.IsSelfApproved = selfApproved;
             approval.UpdatedAt = now;
+
+            WriteDecisionAudit(dbContext, approval, approve: true, selfApproved, now);
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -773,12 +770,6 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
 
         var approval = await GetPendingApprovalAsync(dbContext, order.Id, cancellationToken);
 
-        if (approval is not null && approval.RequestedBy == approverId)
-        {
-            throw new UnauthorizedAccessException(
-                "You cannot reject your own purchase request.");
-        }
-
         var now = DateTime.UtcNow;
 
         order.Status = (int)PurchaseOrderStatus.Rejected;
@@ -790,7 +781,10 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             approval.DecidedBy = approverId;
             approval.DecidedAt = now;
             approval.DecisionRemarks = trimmedReason;
+            approval.IsSelfApproved = false;
             approval.UpdatedAt = now;
+
+            WriteDecisionAudit(dbContext, approval, approve: false, selfApproved: false, now);
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -1072,10 +1066,34 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
         if (!IsApprover())
         {
             throw new UnauthorizedAccessException(
-                "Only the Owner or an Administrator can decide purchase requests.");
+                "Only a Branch Manager can decide purchase requests.");
         }
 
         _currentUser.EnsurePermission(Permissions.ApprovalsApprovePurchaseOrder);
+    }
+
+    private void WriteDecisionAudit(
+        AppDbContext dbContext,
+        ApprovalRequest approval,
+        bool approve,
+        bool selfApproved,
+        DateTime now)
+    {
+        dbContext.AuditLogs.Add(new AuditLog
+        {
+            BranchId = approval.BranchId,
+            UserId = _currentUser.UserId ?? 0,
+            Action = approve ? (selfApproved ? "SelfApproved" : "Approved") : "Rejected",
+            TableName = "ApprovalRequests",
+            RecordId = approval.Id,
+            RecordLabel = $"#{approval.Id}",
+            Description = approve
+                ? $"Purchase order request #{approval.Id} approved" +
+                  (selfApproved ? " by the requester (self-approved)." : ".")
+                : $"Purchase order request #{approval.Id} rejected.",
+            NewValues = $"{{\"Status\":\"{(approve ? "Approved" : "Rejected")}\",\"IsSelfApproved\":{(selfApproved ? "true" : "false")},\"DecidedBy\":{approval.DecidedBy}}}",
+            CreatedAt = now
+        });
     }
 
     private bool IsRequester()

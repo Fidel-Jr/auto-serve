@@ -62,9 +62,9 @@ public sealed class PurchaseOrderServiceTests
 
         var (seed, orderId, _) = await CreateOrderAsync(database, db);
         var approver = await AddApproverAsync(db, seed);
-        var service = CreateService(database, seed, RoleNames.Administrator, approver.Id);
+        var service = CreateService(database, seed, RoleNames.BranchManager, approver.Id);
 
-        await service.ApproveAsync(orderId, "Approved by owner");
+        await service.ApproveAsync(orderId, "Approved by manager");
 
         var order = await db.PurchaseOrders.SingleAsync(candidate => candidate.Id == orderId);
         Assert.Equal((int)PurchaseOrderStatus.Approved, order.Status);
@@ -76,33 +76,29 @@ public sealed class PurchaseOrderServiceTests
             request.ReferenceId == orderId);
         Assert.Equal(ApprovalRequestStatus.Approved, approval.Status);
         Assert.Equal(approver.Id, approval.DecidedBy);
-        Assert.Equal("Approved by owner", approval.DecisionRemarks);
+        Assert.Equal("Approved by manager", approval.DecisionRemarks);
+        Assert.False(approval.IsSelfApproved);
     }
 
     [Fact]
-    public async Task ApproveAsync_RequesterCannotDecideOwnRequest()
+    public async Task ApproveAsync_BranchManagerMaySelfApproveOwnRequest()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         await using var db = database.CreateContext();
 
         var (seed, orderId, _) = await CreateOrderAsync(database, db);
-        var service = CreateService(database, seed, RoleNames.Administrator);
+        var service = CreateService(database, seed, RoleNames.BranchManager);
 
-        var approve = await Assert.ThrowsAsync<UnauthorizedAccessException>(
-            () => service.ApproveAsync(orderId, null));
-        Assert.Contains("cannot approve your own", approve.Message);
-
-        var reject = await Assert.ThrowsAsync<UnauthorizedAccessException>(
-            () => service.RejectAsync(orderId, "Too expensive"));
-        Assert.Contains("cannot reject your own", reject.Message);
+        await service.ApproveAsync(orderId, null);
 
         var order = await db.PurchaseOrders.SingleAsync(candidate => candidate.Id == orderId);
-        Assert.Equal((int)PurchaseOrderStatus.PendingApproval, order.Status);
+        Assert.Equal((int)PurchaseOrderStatus.Approved, order.Status);
 
         var approval = await db.ApprovalRequests.SingleAsync(request =>
             request.RequestType == ApprovalRequestTypes.PurchaseOrder &&
             request.ReferenceId == orderId);
-        Assert.Equal(ApprovalRequestStatus.Pending, approval.Status);
+        Assert.Equal(ApprovalRequestStatus.Approved, approval.Status);
+        Assert.True(approval.IsSelfApproved);
     }
 
     [Fact]
@@ -113,7 +109,7 @@ public sealed class PurchaseOrderServiceTests
 
         var (seed, orderId, _) = await CreateOrderAsync(database, db);
         var approver = await AddApproverAsync(db, seed);
-        var service = CreateService(database, seed, "Owner", approver.Id);
+        var service = CreateService(database, seed, RoleNames.BranchManager, approver.Id);
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => service.RejectAsync(orderId, "   "));
@@ -138,7 +134,7 @@ public sealed class PurchaseOrderServiceTests
 
         var (seed, orderId, lineId) = await CreateOrderAsync(database, db);
         var owner = await AddApproverAsync(db, seed);
-        var approver = CreateService(database, seed, RoleNames.Administrator, owner.Id);
+        var approver = CreateService(database, seed, RoleNames.BranchManager, owner.Id);
         var inventory = CreateService(database, seed, RoleNames.InventoryStaff);
 
         await approver.ApproveAsync(orderId, null);
@@ -191,7 +187,7 @@ public sealed class PurchaseOrderServiceTests
 
         var (seed, orderId, _) = await CreateOrderAsync(database, db, quantityOrdered: 3);
         var owner = await AddApproverAsync(db, seed);
-        var approver = CreateService(database, seed, RoleNames.Administrator, owner.Id);
+        var approver = CreateService(database, seed, RoleNames.BranchManager, owner.Id);
         var inventory = CreateService(database, seed, RoleNames.InventoryStaff);
 
         await approver.ApproveAsync(orderId, null);

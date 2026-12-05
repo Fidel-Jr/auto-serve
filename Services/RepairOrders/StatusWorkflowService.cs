@@ -47,8 +47,7 @@ public sealed class StatusWorkflowService : IStatusWorkflowService
 
     private static readonly string[] BlockedRoles =
     {
-        RoleNames.Administrator,
-        "Owner"
+        RoleNames.Administrator
     };
 
     /// <summary>
