@@ -1,6 +1,7 @@
 @using System.Globalization
 @using AutoServe.Services.Dashboard
-@inject ICashDeskService CashDeskService
+@using AutoServe.Controllers
+@inject BillingController Controller
 
 <div class="cd-page">
     <header class="cd-header">
@@ -21,6 +22,12 @@
         </div>
 
         <div class="cd-actions">
+            <div class="cd-preset-group" role="group" aria-label="Date presets">
+                <button type="button" class="cd-preset-btn @(activePreset == "today" ? "is-active" : "")" @onclick='() => ApplyPresetAsync("today")'>Today</button>
+                <button type="button" class="cd-preset-btn @(activePreset == "yesterday" ? "is-active" : "")" @onclick='() => ApplyPresetAsync("yesterday")'>Yesterday</button>
+                <button type="button" class="cd-preset-btn @(activePreset == "7days" ? "is-active" : "")" @onclick='() => ApplyPresetAsync("7days")'>Last 7 days</button>
+                <button type="button" class="cd-preset-btn @(activePreset == "month" ? "is-active" : "")" @onclick='() => ApplyPresetAsync("month")'>This month</button>
+            </div>
             <a class="cd-btn cd-btn-secondary" href="/invoices">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="17" height="17"
                      fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
@@ -42,6 +49,15 @@
         </div>
     </header>
 
+    <div class="cd-date-bar">
+        <div class="cd-date-inputs">
+            <input type="date" class="cd-date-input" @bind="fromDate" />
+            <span class="cd-date-sep">to</span>
+            <input type="date" class="cd-date-input" @bind="toDate" />
+            <button type="button" class="cd-btn cd-btn-secondary cd-btn-sm" @onclick="ApplyCustomRangeAsync">Apply</button>
+        </div>
+    </div>
+
     @if (isLoading)
     {
         <div class="cd-state" role="status">
@@ -59,7 +75,7 @@
     {
         <div class="cd-stats">
             <section class="cd-stat">
-                <span class="cd-stat-label">Collected today</span>
+                <span class="cd-stat-label">Collected</span>
                 <strong class="cd-stat-value">@Peso(dashboard.Collected.Total)</strong>
                 <span class="cd-stat-meta">
                     @(dashboard.Collected.Count == 1 ? "1 payment" : $"{dashboard.Collected.Count} payments")
@@ -195,7 +211,7 @@
 
                 <section class="cd-card">
                     <header class="cd-card-head">
-                        <h2>Today's payments <span class="cd-count">@dashboard.Collected.Count</span></h2>
+                        <h2>Payments <span class="cd-count">@dashboard.Collected.Count</span></h2>
                     </header>
                     @if (dashboard.TodayPayments.Count == 0)
                     {
@@ -240,7 +256,7 @@
             <aside class="cd-side">
                 <section class="cd-card cd-side-card">
                     <header class="cd-side-head">
-                        <h2>Collected today by method</h2>
+                        <h2>Collected by method</h2>
                     </header>
                     <div class="cd-bars">
                         @foreach (var method in MethodBars(dashboard))
@@ -294,93 +310,3 @@
         </div>
     }
 </div>
-
-@code {
-    private CashDeskDashboard? dashboard;
-    private bool isLoading = true;
-    private string? errorMessage;
-
-    private sealed record MethodBar(string Key, string Label, decimal Amount, int Percent);
-
-    protected override async Task OnInitializedAsync()
-    {
-        try
-        {
-            dashboard = await CashDeskService.GetCashDeskAsync();
-        }
-        catch (Exception exception)
-        {
-            System.Diagnostics.Debug.WriteLine(exception);
-            errorMessage = "The cash desk could not be loaded. Please try again.";
-        }
-        finally
-        {
-            isLoading = false;
-        }
-    }
-
-    private IReadOnlyList<MethodBar> MethodBars(CashDeskDashboard value)
-    {
-        var total = value.Collected.Total;
-
-        return new[]
-        {
-            new MethodBar("cash", "Cash", value.Collected.Cash, Percent(value.Collected.Cash, total)),
-            new MethodBar("gcash", "GCash", value.Collected.GCash, Percent(value.Collected.GCash, total)),
-            new MethodBar("card", "Card", value.Collected.Card, Percent(value.Collected.Card, total))
-        };
-    }
-
-    private static int Percent(decimal amount, decimal total) =>
-        total <= 0m ? 0 : (int)Math.Round(amount * 100m / total);
-
-    private static string Peso(decimal value) =>
-        $"\u20B1{value.ToString("N2", CultureInfo.InvariantCulture)}";
-
-    private static string LocalDate(DateTime value)
-    {
-        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
-        return local.ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
-    }
-
-    private static string LocalTime(DateTime value)
-    {
-        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
-        return local.ToString("h:mm tt", CultureInfo.InvariantCulture);
-    }
-
-    private static string RelativeTime(DateTime value)
-    {
-        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
-        var delta = DateTime.Now - local;
-
-        if (delta < TimeSpan.Zero)
-        {
-            delta = TimeSpan.Zero;
-        }
-
-        if (delta.TotalMinutes < 1)
-        {
-            return "just now";
-        }
-
-        if (delta.TotalMinutes < 60)
-        {
-            var minutes = (int)delta.TotalMinutes;
-            return minutes == 1 ? "1 minute ago" : $"{minutes} minutes ago";
-        }
-
-        if (delta.TotalHours < 24)
-        {
-            var hours = (int)delta.TotalHours;
-            return hours == 1 ? "1 hour ago" : $"{hours} hours ago";
-        }
-
-        if (delta.TotalDays < 2)
-        {
-            return "yesterday";
-        }
-
-        return $"{(int)delta.TotalDays} days ago";
-    }
-}

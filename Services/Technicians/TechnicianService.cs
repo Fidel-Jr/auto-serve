@@ -231,6 +231,12 @@ public sealed class TechnicianService : ITechnicianService
             .FirstOrDefaultAsync(t => t.Id == id, cancellationToken)
             ?? throw new InvalidOperationException("The technician no longer exists.");
 
+        if (!string.Equals(_currentUser.RoleName, RoleNames.Administrator, StringComparison.OrdinalIgnoreCase) &&
+            entity.BranchId != _currentUser.BranchId)
+        {
+            throw new UnauthorizedAccessException("You can only manage technicians in your own branch.");
+        }
+
         entity.BranchId = technician.BranchId;
         entity.FirstName = technician.FirstName?.Trim() ?? string.Empty;
         entity.LastName = technician.LastName?.Trim() ?? string.Empty;

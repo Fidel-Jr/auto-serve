@@ -3,7 +3,8 @@
 @using System
 @using AutoServe.Entities.RepairOrder
 @using AutoServe.Services.Parts
-@inject IPartsIssueService PartsIssue
+@using AutoServe.Controllers
+@inject PartsController Controller
 
 <div class="pti-page">
     <header class="pti-header">
@@ -263,9 +264,9 @@
                                 <td class="pti-row-actions">
                                     @if (row.NeedsPartLink)
                                     {
-                                        <a class="pti-btn pti-btn-secondary" href="@PartsCatalogHref(row)">
+                                        <button type="button" class="pti-btn pti-btn-secondary" @onclick="() => OpenLinkModalAsync(row)">
                                             Link part
-                                        </a>
+                                        </button>
                                     }
                                     else if (row.NeedsPurchase)
                                     {
@@ -379,250 +380,44 @@
             </div>
         </section>
     }
+
+    @if (linkTargetRow is not null)
+    {
+        <div class="pti-modal-backdrop" @onclick="CloseLinkModal"></div>
+        <section class="pti-modal" role="dialog" aria-modal="true" aria-label="Link catalog part">
+            <header class="pti-modal-header">
+                <div>
+                    <p class="pti-eyebrow">Special-order part</p>
+                    <h2 class="pti-modal-title">@linkTargetRow.PartDescription</h2>
+                    <p class="pti-modal-subtitle">@linkTargetRow.RoNumber · Qty needed: @linkTargetRow.QuantityNeeded</p>
+                </div>
+                <button type="button" class="pti-close-btn" @onclick="CloseLinkModal" aria-label="Close">×</button>
+            </header>
+
+            <div class="pti-modal-body">
+                <div class="pti-field">
+                    <label for="linkPartSelect">Select catalog part</label>
+                    <select id="linkPartSelect" class="pti-input" @bind="linkSelectedPartId">
+                        <option value="">-- Choose a part --</option>
+                        @foreach (var p in linkCatalogParts)
+                        {
+                            <option value="@p.Part.Id">@p.Part.PartNo · @p.Part.Name</option>
+                        }
+                    </select>
+                    <p class="pti-help mt-2">
+                        Not in the catalog yet? <a href="@PartsCatalogHref(linkTargetRow)">Add it in Parts Catalog</a> first.
+                    </p>
+                </div>
+            </div>
+
+            <div class="pti-modal-actions">
+                <button type="button" class="pti-btn pti-btn-secondary" @onclick="CloseLinkModal">Cancel</button>
+                <button type="button" class="pti-btn pti-btn-primary"
+                        disabled="@(isLinking || linkSelectedPartId is null)"
+                        @onclick="ConfirmLinkPartAsync">
+                    @(isLinking ? "Linking..." : "Save link")
+                </button>
+            </div>
+        </section>
+    }
 </div>
-
-@code {
-    private const int HistoryPageSize = 20;
-
-    private PartsIssueTab activeTab = PartsIssueTab.All;
-    private bool showHistory;
-    private PartsIssueQueueContext? queue;
-    private PartsIssuedHistoryPage? historyPage;
-    private PartsIssueQueueRow? selectedRow;
-    private string search = string.Empty;
-    private DateTime? historyFromDate;
-    private DateTime? historyToDate;
-    private int historyPageNumber = 1;
-    private int issueQuantity;
-    private int selectedTechnicianId;
-    private bool isLoading = true;
-    private bool isIssuing;
-    private string? errorMessage;
-    private string? successMessage;
-
-    private int HistoryStart => historyPage is null || historyPage.TotalCount == 0
-        ? 0
-        : ((historyPageNumber - 1) * HistoryPageSize) + 1;
-    private int HistoryEnd => historyPage is null
-        ? 0
-        : Math.Min(historyPageNumber * HistoryPageSize, historyPage.TotalCount);
-    private int HistoryTotalPages => historyPage is null || historyPage.TotalCount == 0
-        ? 1
-        : (int)Math.Ceiling(historyPage.TotalCount / (double)HistoryPageSize);
-
-    private string BranchLabel => queue is null
-        ? "this branch"
-        : $"{queue.BranchName} ({queue.BranchCode})";
-
-    private int IssueMax => selectedRow is null
-        ? 0
-        : Math.Min(selectedRow.QuantityRemaining, selectedRow.BranchStock);
-
-    private bool CanConfirmIssue =>
-        selectedRow is not null &&
-        selectedTechnicianId > 0 &&
-        issueQuantity > 0 &&
-        issueQuantity <= IssueMax;
-
-    protected override async Task OnInitializedAsync() => await LoadAsync();
-
-    private int TabCount(PartsIssueTab tab) =>
-        queue?.TabCounts.TryGetValue(tab, out var count) == true ? count : 0;
-
-    private async Task SelectTabAsync(PartsIssueTab tab)
-    {
-        if (!showHistory && activeTab == tab)
-        {
-            return;
-        }
-
-        showHistory = false;
-        activeTab = tab;
-        successMessage = null;
-        await LoadAsync();
-    }
-
-    private async Task SelectHistoryTabAsync()
-    {
-        if (showHistory)
-        {
-            return;
-        }
-
-        showHistory = true;
-        historyPageNumber = 1;
-        successMessage = null;
-        await LoadAsync();
-    }
-
-    private async Task ResetAndLoadAsync()
-    {
-        historyPageNumber = 1;
-        successMessage = null;
-        await LoadAsync();
-    }
-
-    private async Task ChangeHistoryPageAsync(int delta)
-    {
-        var target = historyPageNumber + delta;
-        if (target < 1 || target > HistoryTotalPages)
-        {
-            return;
-        }
-
-        historyPageNumber = target;
-        await LoadAsync();
-    }
-
-    private async Task LoadAsync()
-    {
-        isLoading = true;
-        errorMessage = null;
-
-        try
-        {
-            if (showHistory)
-            {
-                historyPage = await PartsIssue.GetIssuedHistoryAsync(new PartsIssuedHistoryFilter(
-                    search,
-                    historyFromDate,
-                    historyToDate,
-                    historyPageNumber,
-                    HistoryPageSize));
-            }
-            else
-            {
-                queue = await PartsIssue.GetQueueAsync(new PartsIssueQueueFilter(search, activeTab));
-            }
-        }
-        catch (Exception exception)
-        {
-            System.Diagnostics.Debug.WriteLine(exception);
-            errorMessage = showHistory
-                ? "Issued parts history could not be loaded. Please try again."
-                : "Approved parts could not be loaded. Please try again.";
-        }
-        finally
-        {
-            isLoading = false;
-        }
-    }
-
-    private void OpenIssue(PartsIssueQueueRow row)
-    {
-        if (!row.CanIssue)
-        {
-            return;
-        }
-
-        selectedRow = row;
-        issueQuantity = Math.Min(row.QuantityRemaining, row.BranchStock);
-
-        var defaultTechnicianId = row.DefaultTechnicianId is int id &&
-            queue?.Technicians.Any(technician => technician.Id == id) == true
-                ? id
-                : queue?.Technicians.FirstOrDefault()?.Id ?? 0;
-
-        selectedTechnicianId = defaultTechnicianId;
-        errorMessage = null;
-        successMessage = null;
-    }
-
-    private void CloseIssue()
-    {
-        if (isIssuing)
-        {
-            return;
-        }
-
-        selectedRow = null;
-    }
-
-    private async Task IssueAsync()
-    {
-        if (selectedRow is null || isIssuing || !CanConfirmIssue)
-        {
-            return;
-        }
-
-        isIssuing = true;
-        errorMessage = null;
-        successMessage = null;
-
-        try
-        {
-            await PartsIssue.IssueAsync(new IssuePartRequest(
-                selectedRow.RepairOrderPartId,
-                issueQuantity,
-                selectedTechnicianId,
-                selectedRow.BranchStock));
-
-            successMessage =
-                $"Issued {issueQuantity} x {selectedRow.PartDescription} for {selectedRow.RoNumber}.";
-            selectedRow = null;
-            await LoadAsync();
-        }
-        catch (StockChangedException)
-        {
-            errorMessage = "Stock changed, refresh.";
-            selectedRow = null;
-            await LoadAsync();
-        }
-        catch (Exception exception)
-        {
-            errorMessage = exception.Message;
-        }
-        finally
-        {
-            isIssuing = false;
-        }
-    }
-
-    private static string LocalDate(DateTime value)
-    {
-        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
-        return local.Date == DateTime.Today ? "Today" : local.ToString("MMM d, yyyy");
-    }
-
-    private static string LocalTime(DateTime value)
-    {
-        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
-        return local.ToString("h:mm tt");
-    }
-
-    private static string StockClass(PartsIssueStockLevel level) => level switch
-    {
-        PartsIssueStockLevel.InStock => "instock",
-        PartsIssueStockLevel.LowStock => "lowstock",
-        PartsIssueStockLevel.OutOfStock => "outofstock",
-        _ => "notincatalog"
-    };
-
-    private string StockNote(PartsIssueQueueRow row) => row.StockLevel switch
-    {
-        PartsIssueStockLevel.NotInCatalog => "Link a catalog part first",
-        PartsIssueStockLevel.OutOfStock => "None at " + (queue?.BranchName ?? "this branch"),
-        PartsIssueStockLevel.LowStock => $"{row.BranchStock} on hand · reorder at {row.ReorderLevel}",
-        _ => $"{row.BranchStock} on hand"
-    };
-
-    private static string PartsCatalogHref(PartsIssueQueueRow row) =>
-        "/parts?search=" + Uri.EscapeDataString(row.PartDescription);
-
-    private static string PurchaseHref(PartsIssueQueueRow row)
-    {
-        var parts = new List<string>
-        {
-            $"repairOrderPartId={row.RepairOrderPartId}",
-            $"repairOrderId={row.RepairOrderId}",
-            $"quantity={row.QuantityRemaining}"
-        };
-
-        if (row.PartId is int partId)
-        {
-            parts.Add($"partId={partId}");
-        }
-
-        return "/purchase-orders/new?" + string.Join("&", parts);
-    }
-}

@@ -33,7 +33,7 @@
                                     <path d="M9 21v-5h6v5" />
                                     <path d="M9 11h.01M15 11h.01M9 14h.01M15 14h.01" />
                                 </svg>
-                                @(dashboard?.BranchName ?? "�") (@(dashboard?.BranchCode ?? "�"))
+                                @(dashboard?.BranchName ?? "-") (@(dashboard?.BranchCode ?? "-"))
                             </span>
                             <span>@DateTime.Now.ToString("dddd, MMMM d, yyyy", CultureInfo.InvariantCulture)</span>
                         </p>
@@ -121,7 +121,7 @@
                                         {
                                             <div class="fd-row">
                                                 <div class="fd-row-info">
-                                                    <p class="fd-row-title"><strong>@item.RoNumber</strong> � @item.CustomerName</p>
+                                                    <p class="fd-row-title"><strong>@item.RoNumber</strong> - @item.CustomerName</p>
                                                     <p class="fd-row-meta">@item.VehicleSummary</p>
                                                     <p class="fd-row-meta">Technician: @item.TechnicianName</p>
                                                     <p class="fd-row-note">Checked in @RelativeTime(item.CreatedAt)</p>
@@ -149,7 +149,7 @@
                                         {
                                             <div class="fd-row">
                                                 <div class="fd-row-info">
-                                                    <p class="fd-row-title"><strong>@item.RoNumber</strong> � @item.CustomerName</p>
+                                                    <p class="fd-row-title"><strong>@item.RoNumber</strong> - @item.CustomerName</p>
                                                     <p class="fd-row-meta">@item.VehicleSummary</p>
                                                     <p class="fd-row-note">Job card encoded @RelativeTime(item.UpdatedAt)</p>
                                                 </div>
@@ -176,12 +176,12 @@
                                         {
                                             <div class="fd-row">
                                                 <div class="fd-row-info">
-                                                    <p class="fd-row-title"><strong>@item.RoNumber</strong> � @item.CustomerName</p>
+                                                    <p class="fd-row-title"><strong>@item.RoNumber</strong> - @item.CustomerName</p>
                                                     <p class="fd-row-meta">
                                                         @item.VehicleSummary
                                                         @if (item.EstimateTotal is { } total)
                                                         {
-                                                            <text> � Estimate ?@total.ToString("N2", CultureInfo.InvariantCulture)</text>
+                                                            <text> - Estimate ?@total.ToString("N2", CultureInfo.InvariantCulture)</text>
                                                         }
                                                     </p>
                                                     <p class="fd-row-note">@WaitingNote(item)</p>
@@ -209,7 +209,7 @@
                                         {
                                             <div class="fd-row">
                                                 <div class="fd-row-info">
-                                                    <p class="fd-row-title"><strong>@item.RoNumber</strong> � @item.CustomerName</p>
+                                                    <p class="fd-row-title"><strong>@item.RoNumber</strong> - @item.CustomerName</p>
                                                     <p class="fd-row-meta">@item.VehicleSummary</p>
                                                     <p class="fd-row-note">
                                                         @(item.FollowUpDate is { } followUp

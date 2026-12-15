@@ -571,6 +571,13 @@ public sealed class RepairOrderService : IRepairOrderService
             .Select(group => new { Status = group.Key, Count = group.Count() })
             .ToDictionaryAsync(row => row.Status, row => row.Count, cancellationToken);
 
+        var totalCount = statusCounts.Values.Sum();
+        if (statusCounts.TryGetValue((int)RepairOrderStatus.Invoiced, out var invoicedCount) && invoicedCount > 0)
+        {
+            statusCounts[(int)RepairOrderStatus.Completed] =
+                (statusCounts.TryGetValue((int)RepairOrderStatus.Completed, out var completedCount) ? completedCount : 0) + invoicedCount;
+        }
+
         var branches = canSelectBranch
             ? await dbContext.Branches
                 .AsNoTracking()
@@ -617,7 +624,7 @@ public sealed class RepairOrderService : IRepairOrderService
             selectedBranch?.BranchCode ?? (canSelectBranch ? "ALL" : "—"),
             stats,
             statusCounts,
-            statusCounts.Values.Sum(),
+            totalCount,
             technicians
                 .Select(technician => new RepairOrderTechnicianOption(
                     technician.Id,
@@ -671,7 +678,9 @@ public sealed class RepairOrderService : IRepairOrderService
 
         if (filter.Status is not null)
         {
-            query = query.Where(order => order.Status == filter.Status);
+            query = filter.Status == (int)RepairOrderStatus.Completed
+                ? query.Where(order => order.Status == (int)RepairOrderStatus.Completed || order.Status == (int)RepairOrderStatus.Invoiced)
+                : query.Where(order => order.Status == filter.Status);
         }
 
         if (filter.TechnicianId is not null)

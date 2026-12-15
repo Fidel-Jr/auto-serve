@@ -2,7 +2,8 @@
 @page "/part-categories/{Id:int}/edit"
 @attribute [Authorize(Policy = Permissions.PartCategoriesView)]
 @using AutoServe.Services.Parts
-@inject IPartsCatalogService PartsCatalog
+@using AutoServe.Controllers
+@inject PartsController Controller
 @inject NavigationManager Navigation
 
 <div class="pce-page">
@@ -96,111 +97,3 @@
         </aside>
     </div>
 </div>
-
-@code {
-    [Parameter]
-    public int? Id { get; set; }
-
-    private string name = string.Empty;
-    private string description = string.Empty;
-    private bool isLoading;
-    private bool isSaving;
-    private string? errorMessage;
-
-    private bool IsEdit => Id.HasValue;
-
-    protected override async Task OnInitializedAsync()
-    {
-        if (!IsEdit)
-        {
-            return;
-        }
-
-        isLoading = true;
-
-        try
-        {
-            var category = await PartsCatalog.GetCategoryAsync(Id!.Value);
-
-            if (category is null)
-            {
-                errorMessage = "That part category could not be found. It may have been removed.";
-                return;
-            }
-
-            name = category.Name;
-            description = category.Description ?? string.Empty;
-        }
-        catch (Exception exception)
-        {
-            System.Diagnostics.Debug.WriteLine(exception);
-            errorMessage = "The part category could not be loaded. Please try again.";
-        }
-        finally
-        {
-            isLoading = false;
-        }
-    }
-
-    private void Cancel()
-    {
-        Navigation.NavigateTo("/part-categories");
-    }
-
-    private async Task SaveAsync()
-    {
-        errorMessage = null;
-
-        var trimmedName = name.Trim();
-        var trimmedDescription = description.Trim();
-
-        if (trimmedName.Length == 0)
-        {
-            errorMessage = "Enter a category name.";
-            return;
-        }
-
-        if (trimmedName.Length > 100)
-        {
-            errorMessage = "Category names cannot be longer than 100 characters.";
-            return;
-        }
-
-        if (trimmedDescription.Length > 255)
-        {
-            errorMessage = "Category descriptions cannot be longer than 255 characters.";
-            return;
-        }
-
-        isSaving = true;
-
-        try
-        {
-            if (IsEdit)
-            {
-                await PartsCatalog.UpdateCategoryAsync(Id!.Value, trimmedName, trimmedDescription);
-            }
-            else
-            {
-                await PartsCatalog.CreateCategoryAsync(trimmedName, trimmedDescription);
-            }
-
-            Navigation.NavigateTo("/part-categories");
-        }
-        catch (InvalidOperationException exception)
-        {
-            errorMessage = exception.Message;
-        }
-        catch (Exception exception)
-        {
-            System.Diagnostics.Debug.WriteLine(exception);
-            errorMessage = IsEdit
-                ? "The part category could not be saved. Please try again."
-                : "The part category could not be added. Please try again.";
-        }
-        finally
-        {
-            isSaving = false;
-        }
-    }
-}

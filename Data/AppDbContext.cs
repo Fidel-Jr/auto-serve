@@ -90,6 +90,8 @@ namespace AutoServe.Data
         public DbSet<RefundVoid> RefundVoids { get; set; }
         public DbSet<PosTransaction> PosTransactions { get; set; }
         public DbSet<PosTransactionItem> PosTransactionItems { get; set; }
+        public DbSet<Entities.System.SyncLog> SyncLogs { get; set; }
+        public DbSet<Entities.System.BackupLog> BackupLogs { get; set; }
 
         public AppDbContext(DbContextOptions<AppDbContext> options)
         : base(options)
@@ -1448,8 +1450,10 @@ namespace AutoServe.Data
                 entity.HasQueryFilter(p => !p.IsDeleted);
             });
 
-            
-            
+            foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+            {
+                entityType.UseSqlOutputClause(false);
+            }
         }
     }
 }

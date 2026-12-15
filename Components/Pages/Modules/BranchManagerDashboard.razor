@@ -1,5 +1,6 @@
 @using AutoServe.Services.Dashboard
-@inject IBranchManagerDashboardService BranchManagerDashboardService
+@using AutoServe.Controllers
+@inject DashboardsReportsController Controller
 
 <div class="bmd-page">
     <header class="bmd-header">
@@ -52,7 +53,7 @@
         </div>
     </header>
 
-    @if (isLoading && dashboard is null)
+    @if (isLoading)
     {
         <div class="bmd-card bmd-loading" role="status" aria-live="polite">
             <span class="bmd-spinner" aria-hidden="true"></span>
@@ -126,26 +127,8 @@
                     <a class="bmd-viewall" href="/reports/sales">Sales report</a>
                 </header>
 
-                <div class="bmd-trend">
-                    @{
-                        var maxTrend = Math.Max(1m, dashboard.Trend.SelectMany(p => new[] { p.Billed, p.Collected }).DefaultIfEmpty(0m).Max());
-                    }
-                    @foreach (var point in dashboard.Trend)
-                    {
-                        var billedPct = (int)Math.Round(Math.Max(0m, point.Billed) * 100m / maxTrend);
-                        var collectedPct = (int)Math.Round(Math.Max(0m, point.Collected) * 100m / maxTrend);
-                        <div class="bmd-trend-col" title="@point.Label — Billed @Peso(point.Billed), Collected @Peso(point.Collected)">
-                            <div class="bmd-trend-bars">
-                                <span class="bmd-trend-bar is-billed" style="height:@(billedPct)%"></span>
-                                <span class="bmd-trend-bar is-collected" style="height:@(collectedPct)%"></span>
-                            </div>
-                            <span class="bmd-trend-label">@point.Label</span>
-                        </div>
-                    }
-                </div>
-                <div class="bmd-legend">
-                    <span><i class="bmd-swatch is-billed"></i> Billed</span>
-                    <span><i class="bmd-swatch is-collected"></i> Collected</span>
+                <div class="bmd-chart-box">
+                    <canvas id="bmdBilledCollectedChart"></canvas>
                 </div>
             </section>
 
@@ -258,79 +241,3 @@
         </div>
     }
 </div>
-
-@code {
-    private BranchManagerDashboardModel? dashboard;
-    private DashboardDateRange selectedRange = DashboardDateRange.Today;
-    private bool isLoading = true;
-    private string? errorMessage;
-
-    private string RangeLabel => selectedRange switch
-    {
-        DashboardDateRange.ThisWeek => "This week",
-        DashboardDateRange.ThisMonth => "This month",
-        _ => "Today"
-    };
-
-    protected override async Task OnInitializedAsync() => await LoadAsync();
-
-    private async Task SelectRangeAsync(DashboardDateRange range)
-    {
-        if (selectedRange == range) return;
-        selectedRange = range;
-        await LoadAsync();
-    }
-
-    private async Task LoadAsync()
-    {
-        isLoading = true;
-        errorMessage = null;
-
-        try
-        {
-            dashboard = await BranchManagerDashboardService.GetBranchAsync(selectedRange);
-        }
-        catch (Exception ex)
-        {
-            errorMessage = ex.Message;
-        }
-        finally
-        {
-            isLoading = false;
-        }
-    }
-
-    private static string WaitingSummary(BranchManagerTotals totals)
-    {
-        if (totals.PendingApprovalsCount == 0)
-        {
-            return "Inbox clear";
-        }
-
-        return totals.OldestPendingDays switch
-        {
-            null or 0 => "Oldest waiting today",
-            1 => "Oldest waiting 1 day",
-            var d => $"Oldest waiting {d} days"
-        };
-    }
-
-    private static string RelativeAge(DateTime utcTime)
-    {
-        var days = (int)Math.Max(0, (DateTime.UtcNow - utcTime).TotalDays);
-        return days switch
-        {
-            0 => "today",
-            1 => "1 day ago",
-            _ => $"{days} days ago"
-        };
-    }
-
-    private static string LocalDateTime(DateTime value)
-    {
-        var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
-        return local.ToString("MMM d, h:mm tt");
-    }
-
-    private static string Peso(decimal value) => $"\u20B1{value:N2}";
-}

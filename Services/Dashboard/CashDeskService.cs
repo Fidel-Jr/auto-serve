@@ -78,7 +78,10 @@ public sealed record CashDeskDashboard(
 
 public interface ICashDeskService
 {
-    Task<CashDeskDashboard> GetCashDeskAsync(CancellationToken cancellationToken = default);
+    Task<CashDeskDashboard> GetCashDeskAsync(
+        DateOnly? fromDate = null,
+        DateOnly? toDate = null,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed class CashDeskService : ICashDeskService
@@ -114,6 +117,8 @@ public sealed class CashDeskService : ICashDeskService
     }
 
     public async Task<CashDeskDashboard> GetCashDeskAsync(
+        DateOnly? fromDate = null,
+        DateOnly? toDate = null,
         CancellationToken cancellationToken = default)
     {
         EnsureCashDesk();
@@ -121,8 +126,14 @@ public sealed class CashDeskService : ICashDeskService
         var branchId = RequireBranchId();
         var userId = RequireUserId();
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var todayUtc = DateTime.UtcNow.Date;
-        var tomorrowUtc = todayUtc.AddDays(1);
+        var start = fromDate ?? today;
+        var end = toDate ?? today;
+        if (end < start)
+        {
+            (start, end) = (end, start);
+        }
+        var todayUtc = start.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var tomorrowUtc = end.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
 
         await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 

@@ -18,7 +18,8 @@ public partial class EstimateDetail
     private EstimateContext? estimateContext;
     private readonly List<EstimateLineInput> editableLines = new();
     private readonly List<EstimateLineSnapshot> originalLines = new();
-    private readonly Dictionary<int, int> lineStatuses = new();
+    private readonly Dictionary<string, int> lineStatuses = new();
+    private static string LineKey(EstimateLineView line) => $"{(line.IsLabor ? "L" : "P")}-{line.Id}";
     private decimal discount;
     private decimal originalDiscount;
     private string discountReason = string.Empty;
@@ -196,7 +197,7 @@ public partial class EstimateDetail
 
         try
         {
-            estimateContext = await EstimateService.GetContextAsync(Id);
+            estimateContext = await Controller.GetEstimateContextAsync(Id);
 
             if (estimateContext is not null)
             {
@@ -270,7 +271,7 @@ public partial class EstimateDetail
                 lineStatuses.Clear();
                 foreach (var line in AllLines())
                 {
-                    lineStatuses[line.Id] =
+                    lineStatuses[LineKey(line)] =
                         line.Status == (int)RepairOrderLineStatus.Approved ||
                         line.Status == (int)RepairOrderLineStatus.Declined
                             ? line.Status
@@ -415,7 +416,7 @@ public partial class EstimateDetail
         {
             if (pickerIsLabor)
             {
-                var page = await ServiceCatalog.GetPageAsync(new ServiceListFilter(
+                var page = await Controller.GetServiceCatalogPageAsync(new ServiceListFilter(
                     pickerSearch,
                     null,
                     ServiceStatus.Active,
@@ -425,7 +426,7 @@ public partial class EstimateDetail
             }
             else
             {
-                var page = await PartsCatalog.GetPageAsync(new PartListFilter(
+                var page = await Controller.GetPartsCatalogPageAsync(new PartListFilter(
                     CurrentUser.BranchId ?? 0,
                     pickerSearch,
                     null,
@@ -602,7 +603,7 @@ public partial class EstimateDetail
 
         try
         {
-            var result = await EstimateService.SaveDraftAsync(BuildRequest());
+            var result = await Controller.SaveEstimateDraftAsync(BuildRequest());
             successMessage = result.Message;
             warningMessage = result.DiscountApprovalRequested ? result.Message : null;
             if (result.DiscountApprovalRequested)
@@ -642,7 +643,7 @@ public partial class EstimateDetail
 
         try
         {
-            var estimate = await EstimateService.SendAsync(BuildRequest());
+            var estimate = await Controller.SendEstimateAsync(BuildRequest());
             successMessage = $"Estimate {estimate.EstimateNo} version {estimate.VersionNo} sent. Use the print dialog to give the customer a copy.";
             await LoadAsync();
             printAfterRender = true;
@@ -678,14 +679,14 @@ public partial class EstimateDetail
                 estimateContext.LaborLines
                     .Select(line => new EstimateLineDecisionInput(
                         line.Id,
-                        lineStatuses.TryGetValue(line.Id, out var status)
+                        lineStatuses.TryGetValue(LineKey(line), out var status)
                             ? status
                             : (int)RepairOrderLineStatus.Approved))
                     .ToList(),
                 estimateContext.PartLines
                     .Select(line => new EstimateLineDecisionInput(
                         line.Id,
-                        lineStatuses.TryGetValue(line.Id, out var status)
+                        lineStatuses.TryGetValue(LineKey(line), out var status)
                             ? status
                             : (int)RepairOrderLineStatus.Approved))
                     .ToList(),
@@ -695,7 +696,7 @@ public partial class EstimateDetail
                 decisionRemarks,
                 decision == EstimateDecision.NeedsTime ? followUpDate : null);
 
-            await EstimateService.RecordDecisionAsync(request);
+            await Controller.RecordEstimateDecisionAsync(request);
 
             successMessage = recordedDecision switch
             {
@@ -734,7 +735,7 @@ public partial class EstimateDetail
 
         try
         {
-            var bytes = EstimatePdfService.Generate(estimateContext);
+            var bytes = Controller.GenerateEstimatePdf(estimateContext);
             await JS.InvokeVoidAsync(
                 "autoServeDownloadFile",
                 $"{SanitizeFileName(estimateContext.Estimate.EstimateNo)}-estimate.pdf",
@@ -762,7 +763,7 @@ public partial class EstimateDetail
 
         try
         {
-            await EstimateService.CreateRevisionAsync(Id, revisionReason);
+            await Controller.CreateEstimateRevisionAsync(Id, revisionReason);
             revisionReason = string.Empty;
             showRevision = false;
             successMessage = "A new draft estimate version was created. The previous version will be superseded when this draft is sent.";
@@ -787,7 +788,7 @@ public partial class EstimateDetail
 
         try
         {
-            await EstimateService.DiscardDraftAsync(Id);
+            await Controller.DiscardEstimateDraftAsync(Id);
             successMessage = "The draft revision was discarded. The last sent version remains active.";
             await LoadAsync();
         }
@@ -811,7 +812,7 @@ public partial class EstimateDetail
         errorMessage = null;
         try
         {
-            versionDiff = await EstimateService.GetVersionDiffAsync(
+            versionDiff = await Controller.GetEstimateVersionDiffAsync(
                 selectedDiffId,
                 estimateContext.Estimate.Id);
         }

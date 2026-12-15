@@ -213,6 +213,26 @@ public sealed class BranchService : IBranchService
         dbContext.Branches.Add(branch);
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        var existingPartIds = await dbContext.Parts
+            .AsNoTracking()
+            .Where(p => !p.IsDeleted)
+            .Select(p => p.Id)
+            .ToListAsync(cancellationToken);
+
+        if (existingPartIds.Count > 0)
+        {
+            var initialStocks = existingPartIds.Select(partId => new AutoServe.Entities.Part.PartStock
+            {
+                BranchId = branch.Id,
+                PartId = partId,
+                QuantityOnHand = 0,
+                ReorderLevel = 0,
+                CreatedAt = now,
+                UpdatedAt = now
+            });
+            dbContext.PartStocks.AddRange(initialStocks);
+        }
+
         dbContext.AuditLogs.Add(new AuditLog
         {
             BranchId = branch.Id,

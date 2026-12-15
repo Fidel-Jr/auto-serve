@@ -146,6 +146,11 @@ public interface IPartsIssueService
         IssuePartRequest request,
         CancellationToken cancellationToken = default);
 
+    Task LinkPartAsync(
+        int repairOrderPartId,
+        int partId,
+        CancellationToken cancellationToken = default);
+
     Task<PartsIssuedHistoryPage> GetIssuedHistoryAsync(
         PartsIssuedHistoryFilter? filter = null,
         CancellationToken cancellationToken = default);
@@ -427,6 +432,29 @@ public sealed class PartsIssueService : IPartsIssueService
         }).ToList();
 
         return new PartsIssuedHistoryPage(items, totalCount, page, pageSize);
+    }
+
+    public async Task LinkPartAsync(
+        int repairOrderPartId,
+        int partId,
+        CancellationToken cancellationToken = default)
+    {
+        _currentUser.EnsurePermission(Permissions.PartsIssue);
+
+        await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var line = await dbContext.RepairOrderParts
+            .FirstOrDefaultAsync(p => p.Id == repairOrderPartId && !p.IsDeleted, cancellationToken)
+            ?? throw new InvalidOperationException("Repair order part line not found.");
+
+        var part = await dbContext.Parts
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == partId && !p.IsDeleted, cancellationToken)
+            ?? throw new InvalidOperationException("Selected catalog part not found.");
+
+        line.PartId = part.Id;
+        line.UpdatedAt = DateTime.UtcNow;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
     }
 
     public async Task IssueAsync(

@@ -86,6 +86,12 @@
     flex: 1;
     overflow-y: auto;
     padding-bottom: 0.75rem;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.nav-scrollable::-webkit-scrollbar {
+    display: none;
 }
 
 .nav-section {
@@ -226,4 +232,25 @@
     .nav-body {
         display: flex;
     }
+}
+
+.nav-section-toggle {
+    width: 100%;
+    background: transparent;
+    border: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    text-align: left;
+    padding-right: 0.75rem;
+}
+
+.nav-section-toggle:hover {
+    color: #ffffff;
+}
+
+.nav-chevron {
+    font-size: 0.75rem;
+    opacity: 0.75;
 }

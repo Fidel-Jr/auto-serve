@@ -74,7 +74,9 @@ public static class NavigationCatalog
             new("Oversight", "/oversight", Permissions.OversightView,
                 "Overview", "Read-only exceptions across every branch, including self-approved requests."),
             new("Sales report", "/reports/sales", Permissions.ReportsView,
-                "Overview", "Company-wide sales by branch.")
+                "Overview", "Company-wide sales by branch."),
+            new("Analytics", "/analytics", Permissions.ReportsView,
+                "Overview", "Revenue trends, pipeline, and top services/parts.")
         }),
         new("Branch activity", new NavItem[]
         {
@@ -88,6 +90,8 @@ public static class NavigationCatalog
                 "Branch activity", "Point-of-sale transactions and receipts."),
             new("Company accounts", "/company-accounts", Permissions.CompanyAccountsView,
                 "Branch activity", "Customer on-account balances and statements."),
+            new("Check-in", "/check-in", Permissions.CheckInView,
+                "Operations", "Find the customer and vehicle for a new repair order."),
             new("Customers", "/customers", Permissions.CustomersView,
                 "Branch activity", "Customer records shared across branches."),
             new("Vehicles", "/vehicles", Permissions.VehiclesView,
@@ -118,7 +122,9 @@ public static class NavigationCatalog
         new("System", new NavItem[]
         {
             new("Audit log", "/audit-log", Permissions.AuditLogView,
-                "System", "System activity and approval history.")
+                "System", "System activity and approval history."),
+            new("Sync & backup", "/sync", Permissions.AuditLogView,
+                "System", "Database synchronization and downloadable backups.")
         })
     };
 
@@ -131,7 +137,9 @@ public static class NavigationCatalog
             new("Approvals", "/approvals", Permissions.ApprovalsView,
                 "Overview", "Branch requests waiting for a Branch Manager decision."),
             new("Sales report", "/reports/sales", Permissions.ReportsView,
-                "Overview", "Sales and receivables report for your branch.")
+                "Overview", "Sales and receivables report for your branch."),
+            new("Analytics", "/analytics", Permissions.ReportsView,
+                "Overview", "Revenue trends, pipeline, and top services/parts.")
         }),
         new("Operations", new NavItem[]
         {
@@ -139,6 +147,8 @@ public static class NavigationCatalog
                 "Operations", "Repair orders, assignments, and progress."),
             new("Estimates", "/estimates", Permissions.EstimatesView,
                 "Operations", "Diagnostics, estimates, and approvals."),
+            new("Check-in", "/check-in", Permissions.CheckInView,
+                "Operations", "Find the customer and vehicle for a new repair order."),
             new("Customers", "/customers", Permissions.CustomersView,
                 "Operations", "Customer records and vehicle check-in."),
             new("Vehicles", "/vehicles", Permissions.VehiclesView,

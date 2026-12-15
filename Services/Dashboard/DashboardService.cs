@@ -87,7 +87,8 @@ public sealed class DashboardService : IDashboardService
                 order.BranchId == branchId &&
                 order.Status != (int)RepairOrderStatus.Completed &&
                 order.Status != (int)RepairOrderStatus.Cancelled &&
-                order.Status != (int)RepairOrderStatus.Declined)
+                order.Status != (int)RepairOrderStatus.Declined &&
+                !dbContext.Invoices.Any(invoice => invoice.RepairOrderId == order.Id && !invoice.IsDeleted))
             .Include(order => order.Customer)
             .Include(order => order.Vehicle)
             .Include(order => order.Technician)

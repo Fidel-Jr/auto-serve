@@ -516,3 +516,39 @@
         flex-direction: column;
     }
 }
+
+.adm-charts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+}
+
+.adm-chart-card {
+    padding: 1.1rem 1.2rem;
+}
+
+.adm-chart-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+}
+
+.adm-chart-header h2 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--as-navy, #0d2b45);
+}
+
+.adm-chart-hint {
+    font-size: 0.8rem;
+    color: #829ab1;
+}
+
+.adm-chart-box {
+    position: relative;
+    height: 250px;
+}

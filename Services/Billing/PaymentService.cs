@@ -35,6 +35,12 @@ public sealed record RecordPaymentResult(
     decimal Balance,
     int PaymentStatus);
 
+public sealed record ReceiptItemView(
+    string Description,
+    decimal Quantity,
+    decimal UnitPrice,
+    decimal LineTotal);
+
 public sealed record ReceiptView(
     int PaymentId,
     int InvoiceId,
@@ -60,7 +66,8 @@ public sealed record ReceiptView(
     decimal AmountPaid,
     decimal Balance,
     int PaymentStatus,
-    string PaymentStatusText);
+    string PaymentStatusText,
+    IReadOnlyList<ReceiptItemView>? Items = null);
 
 public interface IPaymentService
 {
@@ -260,6 +267,8 @@ public sealed class PaymentService : IPaymentService
             .Include(candidate => candidate.Invoice)!
                 .ThenInclude(invoice => invoice!.Customer)
             .Include(candidate => candidate.Invoice)!
+                .ThenInclude(invoice => invoice!.Items)
+            .Include(candidate => candidate.Invoice)!
                 .ThenInclude(invoice => invoice!.RepairOrder)!
                     .ThenInclude(order => order!.Vehicle)
             .FirstOrDefaultAsync(candidate => candidate.Id == paymentId, cancellationToken);
@@ -302,7 +311,11 @@ public sealed class PaymentService : IPaymentService
             invoice.AmountPaid,
             invoice.Balance,
             invoice.PaymentStatus,
-            invoice.PaymentStatus.ToPaymentStatusText());
+            invoice.PaymentStatus.ToPaymentStatusText(),
+            invoice.Items
+                .OrderBy(i => i.Id)
+                .Select(i => new ReceiptItemView(i.Description, i.Quantity, i.UnitPrice, i.LineTotal))
+                .ToList());
     }
 
     private bool CanViewBranch(int branchId)

@@ -376,7 +376,7 @@ public sealed class StockService : IStockService
             var isDamageOrAdjustment = request.MovementType == MovementType.Damage ||
                 request.MovementType == MovementType.Adjustment;
 
-            if (isDamageOrAdjustment)
+            if (isDamageOrAdjustment && !_currentUser.HasPermission(Permissions.ApprovalsApproveStockAdjustment))
             {
                 var value = Math.Abs(quantityChange) * part.CostPrice;
 

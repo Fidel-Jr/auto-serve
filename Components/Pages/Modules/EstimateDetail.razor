@@ -10,10 +10,8 @@
 @using AutoServe.Services.Catalog
 @using AutoServe.Services.Parts
 @using AutoServe.Services.RepairOrders
-@inject IEstimateService EstimateService
-@inject IEstimatePdfService EstimatePdfService
-@inject IServiceCatalogService ServiceCatalog
-@inject IPartsCatalogService PartsCatalog
+@using AutoServe.Controllers
+@inject RepairOrdersController Controller
 @inject ICurrentUser CurrentUser
 @inject IJSRuntime JS
 
@@ -673,7 +671,7 @@
                                                 {
                                                     <div class="est-decision-line">
                                                         <span>@line.Description <small>@(line.IsLabor ? "Labor" : "Part")</small></span>
-                                                        <select class="est-select-inline" @bind="lineStatuses[line.Id]">
+                                                        <select class="est-select-inline" @bind="lineStatuses[LineKey(line)]">
                                                             <option value="@((int)RepairOrderLineStatus.Approved)">Approved</option>
                                                             <option value="@((int)RepairOrderLineStatus.Declined)">Declined</option>
                                                         </select>

@@ -1,11 +1,8 @@
-﻿@page "/login"
+@page "/login"
 @layout Layout.EmptyLayout
 @attribute [AllowAnonymous]
-@using AutoServe.Services.Auth
-@using Microsoft.AspNetCore.Components.Authorization
-@inject IAuthService AuthService
-@inject IPermissionService PermissionService
-@inject AuthenticationStateProvider AuthStateProvider
+@using AutoServe.Controllers
+@inject AuthController Controller
 @inject NavigationManager Navigation
 
 <div class="container-fluid vh-100 p-0">
@@ -143,52 +140,3 @@
         </div>
     </div>
 </div>
-
-@code {
-    private string username = "";
-    private string password = "";
-    private bool rememberMe;
-    private bool isLoading;
-    private bool showPassword;
-    private string errorMessage = "";
-
-    private void TogglePassword() => showPassword = !showPassword;
-
-    private async Task HandleLoginAsync()
-    {
-        isLoading = true;
-        errorMessage = "";
-
-        try
-        {
-            if (string.IsNullOrWhiteSpace(username) ||
-                string.IsNullOrWhiteSpace(password))
-            {
-                errorMessage = "Please enter your username and password.";
-                return;
-            }
-
-            var user = await AuthService.LoginAsync(username, password);
-            var permissions = await PermissionService.GetCodesForRoleAsync(user.Role?.Name ?? string.Empty);
-
-            if (AuthStateProvider is AuthStateProvider authStateProvider)
-            {
-                authStateProvider.MarkUserAsAuthenticated(user, permissions);
-            }
-
-            Navigation.NavigateTo("/");
-        }
-        catch (UnauthorizedAccessException exception)
-        {
-            errorMessage = exception.Message;
-        }
-        catch (Exception)
-        {
-            errorMessage = "Unable to sign in right now. Please try again.";
-        }
-        finally
-        {
-            isLoading = false;
-        }
-    }
-}

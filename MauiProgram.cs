@@ -5,6 +5,7 @@ using AutoServe.Services.Audit;
 using AutoServe.Services.Branches;
 using AutoServe.Services.Oversight;
 using AutoServe.Services.Reports;
+using AutoServe.Services.System;
 using AutoServe.Services.Billing;
 using AutoServe.Services.Auth;
 using AutoServe.Services.Auth.Authorization;
@@ -23,6 +24,7 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace AutoServe;
@@ -32,6 +34,10 @@ public static class MauiProgram
     public static MauiApp CreateMauiApp()
     {
         var builder = MauiApp.CreateBuilder();
+        builder.Configuration.AddJsonFile(
+            Path.Combine(AppContext.BaseDirectory, "appsettings.json"),
+            optional: true,
+            reloadOnChange: true);
 
         builder
             .UseMauiApp<App>()
@@ -40,8 +46,10 @@ public static class MauiProgram
                 fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
             });
 
-        var connectionString =
-            "Data Source=(localdb)\\MSSQLLocalDB;Initial Catalog=autoserve_db;Integrated Security=True;Persist Security Info=False;Pooling=False;MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=True;Application Name=\"AutoServe\";Command Timeout=0";
+        var defaultConnection = builder.Configuration.GetConnectionString("DefaultConnection");
+        var connectionString = !string.IsNullOrWhiteSpace(defaultConnection)
+            ? defaultConnection
+            : "Data Source=db78313.public.databaseasp.net;Persist Security Info=True;User ID=db78313;Password=3k_RP9q!8-Ea;Pooling=False;MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=True;Application Name=\"SQL Server Management Studio\";Connect Timeout=30;Command Timeout=0";
 
         builder.Services.AddDbContextFactory<AppDbContext>(options =>
             options
@@ -55,6 +63,18 @@ public static class MauiProgram
         builder.Services.AddScoped<IAuthService, AuthService>();
         builder.Services.AddScoped<ICheckInService, CheckInService>();
         builder.Services.AddScoped<ICustomerService, CustomerService>();
+        builder.Services.AddScoped<AutoServe.Controllers.CustomersController>();
+        builder.Services.AddScoped<AutoServe.Controllers.AuthController>();
+        builder.Services.AddScoped<AutoServe.Controllers.VehiclesController>();
+        builder.Services.AddScoped<AutoServe.Controllers.TechniciansController>();
+        builder.Services.AddScoped<AutoServe.Controllers.ServicesController>();
+        builder.Services.AddScoped<AutoServe.Controllers.PartsController>();
+        builder.Services.AddScoped<AutoServe.Controllers.SuppliersPurchasingController>();
+        builder.Services.AddScoped<AutoServe.Controllers.RepairOrdersController>();
+        builder.Services.AddScoped<AutoServe.Controllers.BillingController>();
+        builder.Services.AddScoped<AutoServe.Controllers.PosController>();
+        builder.Services.AddScoped<AutoServe.Controllers.DashboardsReportsController>();
+        builder.Services.AddScoped<AutoServe.Controllers.AdminController>();
         builder.Services.AddScoped<IDashboardService, DashboardService>();
         builder.Services.AddScoped<IAdminDashboardService, AdminDashboardService>();
         builder.Services.AddScoped<IBranchManagerDashboardService, BranchManagerDashboardService>();
@@ -79,6 +99,10 @@ public static class MauiProgram
         builder.Services.AddScoped<IApprovalsService, ApprovalsService>();
         builder.Services.AddScoped<IOversightService, OversightService>();
         builder.Services.AddScoped<ISalesReportService, SalesReportService>();
+        builder.Services.AddScoped<IAnalyticsService, AnalyticsService>();
+        builder.Services.AddScoped<ISyncBackupService, SyncBackupService>();
+        builder.Services.AddScoped<AutoServe.Services.Documents.IPdfExportService, AutoServe.Services.Documents.PdfExportService>();
+        builder.Services.AddSingleton<AutoSyncBackgroundService>();
         builder.Services.AddScoped<IBranchService, BranchService>();
         builder.Services.AddScoped<IUserRoleAdminService, UserRoleAdminService>();
         builder.Services.AddScoped<IAuditLogService, AuditLogService>();
@@ -103,7 +127,8 @@ public static class MauiProgram
 #endif
 
         var app = builder.Build();
-
+        QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
+        app.Services.GetRequiredService<AutoSyncBackgroundService>().Start();
 
         return app;
     }

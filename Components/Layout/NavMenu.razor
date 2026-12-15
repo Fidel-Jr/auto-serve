@@ -28,20 +28,32 @@
 
                             if (items.Count > 0)
                             {
-                                <div class="nav-section">@section.Title</div>
+                                var sectionTitle = section.Title;
+                                var isOpen = IsSectionOpen(sectionTitle, items);
+                                <button type="button"
+                                        class="nav-section nav-section-toggle"
+                                        aria-expanded="@isOpen"
+                                        @onclick="() => ToggleSection(sectionTitle)"
+                                        @onclick:stopPropagation="true">
+                                    <span>@sectionTitle</span>
+                                    <span class="nav-chevron">@(isOpen ? "▾" : "▸")</span>
+                                </button>
 
-                                <nav class="nav flex-column">
-                                    @foreach (var item in items)
-                                    {
-                                        <div class="nav-item">
-                                            <NavLink class="nav-link" href="@item.Href"
-                                                     Match="@(item.Href == "/" ? NavLinkMatch.All : NavLinkMatch.Prefix)">
-                                                <span class="nav-icon">@IconFor(item.Label)</span>
-                                                <span>@LabelFor(item.Label)</span>
-                                            </NavLink>
-                                        </div>
-                                    }
-                                </nav>
+                                @if (isOpen)
+                                {
+                                    <nav class="nav flex-column">
+                                        @foreach (var item in items)
+                                        {
+                                            <div class="nav-item">
+                                                <NavLink class="nav-link" href="@item.Href"
+                                                         Match="@(item.Href == "/" ? NavLinkMatch.All : NavLinkMatch.Prefix)">
+                                                    <span class="nav-icon">@IconFor(item.Label)</span>
+                                                    <span>@LabelFor(item.Label)</span>
+                                                </NavLink>
+                                            </div>
+                                        }
+                                    </nav>
+                                }
                             }
                         }
                     }
@@ -93,6 +105,35 @@
 </div>
 
 @code {
+    private readonly Dictionary<string, bool> _sectionStates = new(StringComparer.OrdinalIgnoreCase);
+
+    private bool IsSectionOpen(string title, IReadOnlyList<NavItem> items)
+    {
+        if (_sectionStates.TryGetValue(title, out var explicitState))
+        {
+            return explicitState;
+        }
+
+        if (string.Equals(title, "Overview", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var currentPath = "/" + Navigation.ToBaseRelativePath(Navigation.Uri).TrimStart('/');
+        return items.Any(item =>
+            item.Href == "/"
+                ? currentPath == "/"
+                : currentPath.StartsWith(item.Href, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void ToggleSection(string title)
+    {
+        var currentlyOpen = _sectionStates.TryGetValue(title, out var state)
+            ? state
+            : string.Equals(title, "Overview", StringComparison.OrdinalIgnoreCase);
+        _sectionStates[title] = !currentlyOpen;
+    }
+
     private static NavSection[]? GetSectionsForUser(ClaimsPrincipal user)
     {
         if (user.IsInRole(RoleNames.Administrator))

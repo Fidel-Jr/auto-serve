@@ -1,0 +1,166 @@
+@page "/analytics"
+@attribute [Authorize(Policy = Permissions.ReportsView)]
+
+<PageTitle>Data analytics - AutoServe</PageTitle>
+
+<div class="an-page">
+    <header class="an-header">
+        <div>
+            <h1 class="an-title">Data analytics</h1>
+            <p class="an-subtitle">
+                @if (_context is not null)
+                {
+                    <span class="an-branch-chip">@_context.BranchName (@_context.BranchCode)</span>
+                }
+                <span>Revenue trends, repair order pipeline, and top-performing services &amp; parts.</span>
+            </p>
+        </div>
+    </header>
+
+    <section class="an-card an-filter-card">
+        <div class="an-presets" role="group" aria-label="Date presets">
+            <button type="button" class="an-preset @(_activePreset == 1 ? "is-active" : string.Empty)"
+                    @onclick="() => ApplyPresetAsync(1)">Today</button>
+            <button type="button" class="an-preset @(_activePreset == 7 ? "is-active" : string.Empty)"
+                    @onclick="() => ApplyPresetAsync(7)">7 days</button>
+            <button type="button" class="an-preset @(_activePreset == 14 ? "is-active" : string.Empty)"
+                    @onclick="() => ApplyPresetAsync(14)">14 days</button>
+            <button type="button" class="an-preset @(_activePreset == 30 ? "is-active" : string.Empty)"
+                    @onclick="() => ApplyPresetAsync(30)">Last 30 days</button>
+        </div>
+
+        <div class="an-filters">
+            @if (_context?.CanSelectBranch == true)
+            {
+                <div class="an-filter">
+                    <label class="an-label" for="analyticsBranch">Branch</label>
+                    <select id="analyticsBranch" class="an-input" @bind="_selectedBranchId">
+                        <option value="">All branches</option>
+                        @foreach (var branch in _context.Branches)
+                        {
+                            <option value="@branch.Id">@branch.Name (@branch.BranchCode)</option>
+                        }
+                    </select>
+                </div>
+            }
+
+            <div class="an-filter">
+                <label class="an-label" for="analyticsFrom">From</label>
+                <input id="analyticsFrom" type="date" class="an-input" @bind="_fromDate" />
+            </div>
+
+            <div class="an-filter">
+                <label class="an-label" for="analyticsTo">To</label>
+                <input id="analyticsTo" type="date" class="an-input" @bind="_toDate" />
+            </div>
+
+            <div class="an-filter an-filter-action">
+                <button type="button" class="an-btn an-btn-primary" @onclick="LoadAnalyticsAsync" disabled="@_isLoading">
+                    @(_isLoading ? "Loading..." : "Apply")
+                </button>
+            </div>
+        </div>
+    </section>
+
+    @if (_isLoading)
+    {
+        <div class="an-card p-4 text-center text-muted" role="status" aria-live="polite">
+            <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+            <span>Loading analytics...</span>
+        </div>
+    }
+    else if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="alert alert-danger">@_error</div>
+    }
+    else if (_result is not null)
+    {
+        <section class="an-kpi-grid">
+            <article class="an-card an-kpi-card">
+                <span class="an-kpi-label">Total revenue</span>
+                <strong class="an-kpi-value">₱@_result.TotalRevenue.ToString("N2")</strong>
+                <span class="an-kpi-meta">@_fromDate.ToString("MMM dd") – @_toDate.ToString("MMM dd, yyyy")</span>
+            </article>
+            <article class="an-card an-kpi-card">
+                <span class="an-kpi-label">Repair order revenue</span>
+                <strong class="an-kpi-value">₱@_result.RepairOrderRevenue.ToString("N2")</strong>
+                <span class="an-kpi-meta">From billed repair orders</span>
+            </article>
+            <article class="an-card an-kpi-card">
+                <span class="an-kpi-label">POS revenue</span>
+                <strong class="an-kpi-value">₱@_result.PosRevenue.ToString("N2")</strong>
+                <span class="an-kpi-meta">@_result.TotalPosTransactions POS transactions</span>
+            </article>
+            <article class="an-card an-kpi-card">
+                <span class="an-kpi-label">Repair orders</span>
+                <strong class="an-kpi-value">@_result.CompletedRepairOrders <span class="an-kpi-muted">/ @_result.TotalRepairOrders</span></strong>
+                <span class="an-kpi-meta">Completed vs. total in range</span>
+            </article>
+        </section>
+
+        <section class="an-charts-grid">
+            <article class="an-card an-chart-card an-chart-wide">
+                <div class="an-chart-header">
+                    <h2>Daily revenue trend</h2>
+                    <span class="an-chart-hint">Repair orders vs. POS sales</span>
+                </div>
+                <div class="an-chart-box an-chart-box-tall">
+                    <canvas id="revenueTrendChart"></canvas>
+                </div>
+            </article>
+
+            <article class="an-card an-chart-card">
+                <div class="an-chart-header">
+                    <h2>Revenue mix</h2>
+                    <span class="an-chart-hint">RO vs. POS share</span>
+                </div>
+                <div class="an-chart-box">
+                    <canvas id="revenueMixChart"></canvas>
+                </div>
+            </article>
+
+            <article class="an-card an-chart-card">
+                <div class="an-chart-header">
+                    <h2>Repair order pipeline</h2>
+                    <span class="an-chart-hint">Orders by current status</span>
+                </div>
+                <div class="an-chart-box">
+                    <canvas id="roStatusChart"></canvas>
+                </div>
+            </article>
+
+            <article class="an-card an-chart-card">
+                <div class="an-chart-header">
+                    <h2>Top 5 services (₱)</h2>
+                    <span class="an-chart-hint">Highest billed labor</span>
+                </div>
+                <div class="an-chart-box">
+                    <canvas id="topServicesChart"></canvas>
+                </div>
+            </article>
+
+            <article class="an-card an-chart-card">
+                <div class="an-chart-header">
+                    <h2>Top 5 parts (₱)</h2>
+                    <span class="an-chart-hint">Highest billed parts</span>
+                </div>
+                <div class="an-chart-box">
+                    <canvas id="topPartsChart"></canvas>
+                </div>
+            </article>
+
+            @if (_result.BranchComparisons.Count > 1)
+            {
+                <article class="an-card an-chart-card an-chart-wide">
+                    <div class="an-chart-header">
+                        <h2>Branch revenue comparison</h2>
+                        <span class="an-chart-hint">Side-by-side branch performance</span>
+                    </div>
+                    <div class="an-chart-box">
+                        <canvas id="branchComparisonChart"></canvas>
+                    </div>
+                </article>
+            }
+        </section>
+    }
+</div>

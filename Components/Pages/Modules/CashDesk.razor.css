@@ -520,3 +520,65 @@
         flex-direction: column;
     }
 }
+
+.cd-date-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.65rem;
+    margin-top: -0.25rem;
+    margin-bottom: 0.75rem;
+}
+
+.cd-preset-group {
+    display: inline-flex;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.65rem;
+    padding: 0.2rem;
+    gap: 0.2rem;
+}
+
+.cd-preset-btn {
+    border: none;
+    background: transparent;
+    color: #334155;
+    font-size: 0.8rem;
+    font-weight: 600;
+    padding: 0.35rem 0.75rem;
+    border-radius: 0.45rem;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.cd-preset-btn.is-active {
+    background: #0f2942;
+    color: #ffffff;
+}
+
+.cd-date-inputs {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.cd-date-input {
+    border: 1px solid #cbd5e1;
+    border-radius: 0.5rem;
+    padding: 0.28rem 0.55rem;
+    font-size: 0.8rem;
+    color: #0f172a;
+    background: #ffffff;
+}
+
+.cd-date-sep {
+    font-size: 0.78rem;
+    color: #64748b;
+}
+
+.cd-btn-sm {
+    padding: 0.3rem 0.7rem;
+    font-size: 0.8rem;
+}

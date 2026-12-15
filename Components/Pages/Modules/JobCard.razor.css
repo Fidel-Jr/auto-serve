@@ -706,7 +706,8 @@
         margin: 0;
     }
 
-    .jc-no-print {
+    .jc-no-print,
+    .jc-page-header {
         display: none !important;
     }
 
@@ -721,6 +722,11 @@
         box-shadow: none;
         page-break-inside: avoid;
         break-inside: avoid;
+        font-size: 0.85rem;
+    }
+
+    .jc-sheet .jc-write-line {
+        height: 1.35rem;
     }
 
     .jc-print-layout {

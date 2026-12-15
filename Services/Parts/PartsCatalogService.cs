@@ -26,7 +26,7 @@ public sealed record PartListFilter(
     int Page,
     int PageSize);
 
-public sealed record PartCatalogStats(int Total, int LowStock, int OutOfStock, int Categories);
+public sealed record PartCatalogStats(int Total, int LowStock, int OutOfStock, int Categories, decimal InventoryValuation);
 
 public sealed record PartListRow(
     Part Part,
@@ -165,8 +165,12 @@ public sealed class PartsCatalogService : IPartsCatalogService
         var categories = await dbContext.PartCategories
             .AsNoTracking()
             .CountAsync(cancellationToken);
+        var inventoryValuation = await dbContext.PartStocks
+            .AsNoTracking()
+            .Where(s => s.BranchId == branchId && s.QuantityOnHand > 0 && !s.Part.IsDeleted)
+            .SumAsync(s => (decimal?)(s.QuantityOnHand * s.Part.CostPrice), cancellationToken) ?? 0m;
 
-        return new PartCatalogStats(total, lowStock, outOfStock, categories);
+        return new PartCatalogStats(total, lowStock, outOfStock, categories, inventoryValuation);
     }
 
     public async Task<PartPage> GetPageAsync(

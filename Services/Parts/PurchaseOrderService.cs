@@ -539,6 +539,7 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
         var quantity = request.QuantityOrdered;
         var lineTotal = quantity * request.UnitCost;
 
+        var canSelfApprove = _currentUser.HasPermission(Permissions.ApprovalsApprovePurchaseOrder);
         var order = new PurchaseOrderEntity
         {
             BranchId = branchId,
@@ -546,7 +547,9 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
                 dbContext, DocumentTypes.PurchaseOrder, branchId, cancellationToken),
             SupplierId = supplier.Id,
             RepairOrderId = repairOrderLine?.RepairOrderId,
-            Status = (int)PurchaseOrderStatus.PendingApproval,
+            Status = canSelfApprove
+                ? (int)PurchaseOrderStatus.Approved
+                : (int)PurchaseOrderStatus.PendingApproval,
             CreatedBy = userId,
             ExpectedDate = request.ExpectedDate?.Date,
             TotalCost = lineTotal,
@@ -580,21 +583,24 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        dbContext.ApprovalRequests.Add(new ApprovalRequest
+        if (!canSelfApprove)
         {
-            BranchId = branchId,
-            RequestType = ApprovalRequestTypes.PurchaseOrder,
-            ReferenceType = ApprovalReferenceTypes.PurchaseOrder,
-            ReferenceId = order.Id,
-            Amount = lineTotal,
-            Reason = string.IsNullOrWhiteSpace(notes)
-                ? $"Purchase request {order.PoNumber}"
-                : notes!,
-            RequestedBy = userId,
-            Status = ApprovalRequestStatus.Pending,
-            CreatedAt = now,
-            UpdatedAt = now
-        });
+            dbContext.ApprovalRequests.Add(new ApprovalRequest
+            {
+                BranchId = branchId,
+                RequestType = ApprovalRequestTypes.PurchaseOrder,
+                ReferenceType = ApprovalReferenceTypes.PurchaseOrder,
+                ReferenceId = order.Id,
+                Amount = lineTotal,
+                Reason = string.IsNullOrWhiteSpace(notes)
+                    ? $"Purchase request {order.PoNumber}"
+                    : notes!,
+                RequestedBy = userId,
+                Status = ApprovalRequestStatus.Pending,
+                CreatedAt = now,
+                UpdatedAt = now
+            });
+        }
 
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

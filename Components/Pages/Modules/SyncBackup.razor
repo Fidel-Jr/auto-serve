@@ -1,0 +1,246 @@
+@page "/sync"
+@attribute [Authorize(Policy = Permissions.AuditLogView)]
+
+<PageTitle>Sync &amp; backup - AutoServe</PageTitle>
+
+<div class="sb-page">
+    <header class="sb-header">
+        <div>
+            <h1 class="sb-title">Data synchronization &amp; backup</h1>
+            <p class="sb-subtitle">
+                Monitor database connectivity, synchronize records, and create downloadable backups.
+            </p>
+        </div>
+
+        <div class="sb-actions">
+            <button type="button" class="sb-btn sb-btn-secondary" @onclick="LoadAsync" disabled="@(_isLoading || _isWorking)">
+                Refresh
+            </button>
+            <button type="button" class="sb-btn sb-btn-primary" @onclick="SyncNowAsync" disabled="@(_isLoading || _isWorking)">
+                @(_isSyncing ? "Syncing..." : "Sync now")
+            </button>
+            <button type="button" class="sb-btn sb-btn-primary" @onclick="CreateBackupAsync" disabled="@(_isLoading || _isWorking)">
+                @(_isBackingUp ? "Creating backup..." : "Create backup")
+            </button>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(_message))
+    {
+        <div class="alert alert-success py-2">@_message</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="alert alert-danger py-2">@_error</div>
+    }
+
+    @if (_status is not null)
+    {
+        <section class="sb-kpi-grid">
+            <article class="sb-card sb-kpi-card">
+                <span class="sb-kpi-label">Primary database</span>
+                <strong class="sb-kpi-value">@(_status.PrimaryConnected ? "Connected" : "Offline")</strong>
+                <span class="sb-kpi-meta">@_status.PrimaryDatabase</span>
+            </article>
+            <article class="sb-card sb-kpi-card">
+                <span class="sb-kpi-label">Cloud database</span>
+                <strong class="sb-kpi-value">@(_status.CloudConfigured ? (_status.CloudConnected ? "Connected" : "Unreachable") : "Not configured")</strong>
+                <span class="sb-kpi-meta">@_status.CloudServer</span>
+            </article>
+            <article class="sb-card sb-kpi-card">
+                <span class="sb-kpi-label">Last synchronized</span>
+                <strong class="sb-kpi-value">@(_status.LastSyncedAt.HasValue ? _status.LastSyncedAt.Value.ToLocalTime().ToString("MMM dd, HH:mm") : "Never")</strong>
+                <span class="sb-kpi-meta">@_status.TotalRepairOrders ROs · @_status.TotalInvoices Invoices · @_status.TotalParts Parts</span>
+            </article>
+            <article class="sb-card sb-kpi-card">
+                <span class="sb-kpi-label">Last backup</span>
+                <strong class="sb-kpi-value">@(_status.LastBackupAt.HasValue ? _status.LastBackupAt.Value.ToLocalTime().ToString("MMM dd, HH:mm") : "Never")</strong>
+                <span class="sb-kpi-meta">@_backupHistory.Count backup(s) logged</span>
+            </article>
+        </section>
+    }
+
+    <div class="sb-tabs">
+        <button type="button" class="sb-tab @(_activeTab == "tables" ? "active" : "")" @onclick='() => _activeTab = "tables"'>
+            Table Comparison <span class="sb-tab-count">@_tableComparisons.Count</span>
+        </button>
+        <button type="button" class="sb-tab @(_activeTab == "sync" ? "active" : "")" @onclick='() => _activeTab = "sync"'>
+            Sync History <span class="sb-tab-count">@_syncHistory.Count</span>
+        </button>
+        <button type="button" class="sb-tab @(_activeTab == "backups" ? "active" : "")" @onclick='() => _activeTab = "backups"'>
+            Backup History <span class="sb-tab-count">@_backupHistory.Count</span>
+        </button>
+    </div>
+
+    @if (_activeTab == "tables")
+    {
+        var inSyncCount = _tableComparisons.Count(t => t.Status == "In Sync");
+        var outOfSyncCount = _tableComparisons.Count(t => t.Status == "Out of Sync");
+        var offlineCount = _tableComparisons.Count(t => t.Status == "Cloud Offline");
+        var totalTables = _tableComparisons.Count;
+        var syncPct = totalTables > 0 ? (int)Math.Round((double)inSyncCount * 100 / totalTables) : 0;
+
+        <section class="sb-card sb-tables-panel">
+            <div class="sb-health-row">
+                <div>
+                    <h2 class="sb-section-title">Sync health</h2>
+                    <p class="sb-hint mb-0">@inSyncCount of @totalTables tables in sync (@syncPct%)</p>
+                </div>
+                <div class="sb-progress-wrap">
+                    <div class="sb-progress-bar" style="width: @syncPct%"></div>
+                </div>
+            </div>
+
+            <div class="sb-toolbar">
+                <div class="sb-filter-pills">
+                    <button type="button" class="sb-pill @(_tableFilter == "All" ? "active" : "")" @onclick='() => _tableFilter = "All"'>
+                        All (@totalTables)
+                    </button>
+                    <button type="button" class="sb-pill @(_tableFilter == "In Sync" ? "active" : "")" @onclick='() => _tableFilter = "In Sync"'>
+                        In Sync (@inSyncCount)
+                    </button>
+                    <button type="button" class="sb-pill @(_tableFilter == "Out of Sync" ? "active" : "")" @onclick='() => _tableFilter = "Out of Sync"'>
+                        Out of Sync (@outOfSyncCount)
+                    </button>
+                    <button type="button" class="sb-pill @(_tableFilter == "Cloud Offline" ? "active" : "")" @onclick='() => _tableFilter = "Cloud Offline"'>
+                        Cloud Offline (@offlineCount)
+                    </button>
+                </div>
+                <input type="search"
+                       class="sb-search"
+                       placeholder="Search tables..."
+                       @bind="_tableSearch"
+                       @bind:event="oninput" />
+            </div>
+
+            @{
+                var filtered = FilteredTables.ToList();
+            }
+            @if (filtered.Count == 0)
+            {
+                <p class="text-muted mb-0 py-3">No tables match the current filter.</p>
+            }
+            else
+            {
+                <div class="sb-table-grid">
+                    @foreach (var row in filtered)
+                    {
+                        var diff = row.CloudCount.HasValue ? row.LocalCount - row.CloudCount.Value : (int?)null;
+                        var statusClass = row.Status switch
+                        {
+                            "In Sync" => "is-ok",
+                            "Out of Sync" => "is-warn",
+                            _ => "is-off"
+                        };
+                        <article class="sb-tbl-card @statusClass">
+                            <div class="sb-tbl-head">
+                                <span class="sb-tbl-name" title="@row.TableName">@row.TableName</span>
+                                <span class="sb-status-dot @statusClass" title="@row.Status"></span>
+                            </div>
+                            <div class="sb-tbl-counts">
+                                <div class="sb-count-box">
+                                    <span class="sb-count-label">Local</span>
+                                    <strong class="sb-count-val">@row.LocalCount</strong>
+                                </div>
+                                <div class="sb-count-box">
+                                    <span class="sb-count-label">Cloud</span>
+                                    <strong class="sb-count-val">@(row.CloudCount?.ToString() ?? "—")</strong>
+                                </div>
+                                @if (diff.HasValue && diff.Value != 0)
+                                {
+                                    <span class="sb-diff-pill">@diff.Value.ToString("+0;-0")</span>
+                                }
+                            </div>
+                        </article>
+                    }
+                </div>
+            }
+        </section>
+    }
+    else if (_activeTab == "sync")
+    {
+        <section class="sb-card sb-table-card">
+            <header class="sb-card-head">
+                <h2>Synchronization history</h2>
+                <span class="sb-hint">Latest 20 runs</span>
+            </header>
+            <div class="table-responsive">
+                <table class="table table-sm mb-0">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Status</th>
+                            <th>Records</th>
+                            <th>Target</th>
+                            <th>Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (_syncHistory.Count == 0)
+                        {
+                            <tr><td colspan="5" class="text-muted">No synchronization runs yet.</td></tr>
+                        }
+                        else
+                        {
+                            @foreach (var row in _syncHistory)
+                            {
+                                <tr>
+                                    <td>@row.SyncedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
+                                    <td><span class="badge @(row.Status == "Completed" ? "bg-success" : "bg-danger")">@row.Status</span></td>
+                                    <td>@row.RecordsSynced</td>
+                                    <td>@row.TargetServer</td>
+                                    <td>@row.Notes</td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+    else if (_activeTab == "backups")
+    {
+        <section class="sb-card sb-table-card">
+            <header class="sb-card-head">
+                <h2>Backup history</h2>
+                <span class="sb-hint">Latest 20 backups</span>
+            </header>
+            <div class="table-responsive">
+                <table class="table table-sm mb-0">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>File</th>
+                            <th>Size</th>
+                            <th>Status</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (_backupHistory.Count == 0)
+                        {
+                            <tr><td colspan="5" class="text-muted">No backups created yet.</td></tr>
+                        }
+                        else
+                        {
+                            @foreach (var row in _backupHistory)
+                            {
+                                <tr>
+                                    <td>@row.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
+                                    <td>@row.FileName</td>
+                                    <td>@FormatBytes(row.FileSizeBytes)</td>
+                                    <td><span class="badge bg-success">@row.Status</span></td>
+                                    <td class="text-end">
+                                        <button type="button" class="sb-link-btn" @onclick="() => DownloadBackupAsync(row.FileName)">
+                                            Download
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+</div>
